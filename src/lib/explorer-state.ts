@@ -64,6 +64,7 @@ export function explorerComparisonParams({
       ? {}
       : { range: range === DEFAULT_RANGE ? undefined : range, from: window?.from, to: window?.to }),
     rain: presentationParams.rain,
+    level: presentationParams.level,
   };
   COMPARE_SLOTS.forEach((slot, index) => {
     params[slot] = ids[index];

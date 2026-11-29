@@ -4,9 +4,12 @@ import {
   compareHref,
   comparisonAxes,
   comparisonInspectionRows,
+  comparisonWindowResult,
   readCompareQuery,
   sharesScale,
 } from "@/lib/compare";
+import { levelTransform } from "@/lib/compare-level";
+import { buildSeries } from "@/lib/history/series";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 import type { RainfallInterval } from "@/lib/history/rainfall";
 
@@ -32,15 +35,32 @@ describe("comparison query", () => {
       ids: ["ea-a", "ea-b"],
       repeated: false,
       range: "30d",
-      presentation: { mode: "24h", offsets: {} },
+      presentation: { mode: "24h", levelView: "absolute", offsets: {} },
     });
     expect(readCompareQuery({ a: ["ea-a", "ea-c"], b: "", range: "1y" })).toEqual({
       ids: [],
       repeated: true,
       range: "7d",
       window: null,
-      presentation: { mode: "24h", offsets: {} },
+      presentation: { mode: "24h", levelView: "absolute", offsets: {} },
     });
+  });
+
+  it("round-trips the level view alongside rain and offsets, defaulting invalid values to absolute", () => {
+    const query = readCompareQuery(
+      new URLSearchParams("a=ea-a&level=normalised&rain=native&oa=30"),
+    );
+    expect(query.presentation).toEqual({
+      mode: "native",
+      levelView: "normalised",
+      offsets: { "ea-a": 30 },
+    });
+    expect(compareHref(query.ids, query.range, query.window, query.presentation)).toBe(
+      "/compare?a=ea-a&range=7d&rain=native&level=normalised&oa=30",
+    );
+    for (const level of ["constructor", ["baseline", "normalised"]]) {
+      expect(readCompareQuery({ level }).presentation.levelView).toBe("absolute");
+    }
   });
 
   it("builds stable links", () => {
@@ -51,7 +71,12 @@ describe("comparison query", () => {
     expect(href).toBe("/compare?a=ea-b&b=ea-a&c=ea-c&d=ea-d&range=30d");
     expect(
       readCompareQuery(Object.fromEntries(new URL(href, "https://example.test").searchParams)),
-    ).toEqual({ ids, repeated: false, range: "30d", presentation: { mode: "24h", offsets: {} } });
+    ).toEqual({
+      ids,
+      repeated: false,
+      range: "30d",
+      presentation: { mode: "24h", levelView: "absolute", offsets: {} },
+    });
   });
 });
 
@@ -89,6 +114,16 @@ describe("scale basis", () => {
     expect(sharesScale(flow("ea-a"), flow("ea-b"))).toBe(true);
   });
 
+  it("shares transformed level axes across datums while keeping other parameters separate", () => {
+    const aod = measure({ stationId: "ea-y", unit: "mAOD", datum: "AOD" });
+    const cm = measure({ stationId: "ea-y", unit: "cm" });
+    const flow = measure({ parameter: "flow", unit: "m3/s", datum: "unknown" });
+    expect(sharesScale(colwick, aod, "baseline")).toBe(true);
+    expect(sharesScale(colwick, cm, "baseline")).toBe(false);
+    expect(sharesScale(colwick, cm, "normalised")).toBe(true);
+    expect(sharesScale(colwick, flow, "normalised")).toBe(false);
+  });
+
   it("groups compatible rainfall periods regardless of selection order", () => {
     const rain = measure({
       parameter: "rainfall",
@@ -109,6 +144,61 @@ describe("scale basis", () => {
 function observation(observedAt: string, value: number) {
   return { observedAt, value, revision: 1, quality: null, ingestedAt: observedAt };
 }
+
+describe("level transformations", () => {
+  it("uses only readings visible after the shift and keeps gaps and source observations", () => {
+    const from = "2026-11-19T10:00:00Z";
+    const to = "2026-11-19T11:00:00Z";
+    const first = observation("2026-11-19T09:30:00Z", 3);
+    const observations = [
+      observation("2026-11-19T09:15:00Z", 20),
+      first,
+      observation("2026-11-19T09:45:00Z", 1),
+      observation("2026-11-19T10:15:00Z", 2.5),
+      observation("2026-11-19T10:30:00Z", -9),
+    ];
+    const result = comparisonWindowResult(
+      {
+        status: "ok",
+        from: "2026-11-19T09:00:00Z",
+        to,
+        retrievedAt: to,
+        coverage: { status: "unknown", gaps: [] },
+        pages: 1,
+        observations,
+      },
+      { from, to },
+      30,
+    );
+    if (result.status !== "ok" || !("observations" in result)) throw new Error("Expected levels");
+    const baseline = levelTransform("baseline", result.observations);
+    const normalised = levelTransform("normalised", result.observations);
+    expect(baseline).toMatchObject({ status: "ok", baseline: first });
+    if (baseline.status !== "ok" || normalised.status !== "ok")
+      throw new Error("Expected transforms");
+    expect(result.observations.map(({ value }) => baseline.value(value))).toEqual([0, -2, -0.5]);
+    const line = buildSeries(
+      result.observations.map((row) => ({ ...row, value: normalised.value(row.value) })),
+      900,
+    );
+    expect(line.points.map(({ value }) => value)).toEqual([1, 0, null, 0.75]);
+    expect(observations.map(({ value }) => value)).toEqual([20, 3, 1, 2.5, -9]);
+  });
+
+  it("shows zero change for singleton and constant levels and requires a range for normalisation", () => {
+    const first = observation("2026-11-19T10:00:00Z", -2);
+    const second = observation("2026-11-19T10:15:00Z", -2);
+    expect(levelTransform("baseline", [])).toEqual({ status: "insufficient" });
+    for (const readings of [[first], [first, second]]) {
+      const change = levelTransform("baseline", readings);
+      if (change.status !== "ok") throw new Error("Expected baseline");
+      expect(readings.map(({ value }) => change.value(value))).toEqual(readings.map(() => 0));
+    }
+    expect(levelTransform("normalised", [])).toEqual({ status: "insufficient" });
+    expect(levelTransform("normalised", [first])).toEqual({ status: "insufficient" });
+    expect(levelTransform("normalised", [first, second])).toEqual({ status: "constant" });
+  });
+});
 
 describe("aligned readings", () => {
   it("lines up exact observation times newest first and keeps sub-millisecond source times distinct", () => {

@@ -9,7 +9,10 @@ import type { RdpTransport } from "@/lib/rdp/transport";
 
 let getClient: () => RdpClient;
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+  useSearchParams: () => null,
+}));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("@/lib/rdp/server", () => ({ getRdpClient: () => getClient() }));
 vi.mock("recharts", async (importOriginal) => {
@@ -209,13 +212,14 @@ describe("compare page", () => {
       from,
       to,
       rain: "hourly",
+      level: "baseline",
       ob: "-60",
     });
     const historyRegion = within(screen.getByRole("region", { name: "History" }));
     const view = historyRegion.getByRole("combobox", { name: "Rainfall view" });
     expect(view).toHaveValue("hourly");
     expect(historyRegion.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
-      /Stone rainfall \(−1 h\)/,
+      /Colwick water level, Left axis · Change from baseline \(m\).*Stone rainfall \(−1 h\), Right axis · mm/,
     );
     const user = userEvent.setup();
     await user.selectOptions(view, "native");
@@ -226,6 +230,7 @@ describe("compare page", () => {
       from: "2026-11-15T00:00:00.000Z",
       to: from,
       rain: "native",
+      level: "baseline",
       ob: "-60",
     });
     const latest = historyRegion.getByRole<HTMLAnchorElement>("link", { name: "Return to latest" });
@@ -236,9 +241,12 @@ describe("compare page", () => {
       target: { value: "2026-11-10" },
     });
     await user.click(historyRegion.getByRole("button", { name: "Show dates" }));
-    expect(push).toHaveBeenCalledWith(expect.stringContaining("rain=native&ob=-60"), {
-      scroll: false,
-    });
+    expect(push).toHaveBeenCalledWith(
+      expect.stringContaining("rain=native&level=baseline&ob=-60"),
+      {
+        scroll: false,
+      },
+    );
     expect(
       Object.fromEntries(new URL(push.mock.calls[0][0], location.origin).searchParams),
     ).toMatchObject({
@@ -317,6 +325,54 @@ describe("compare page", () => {
     await act(async () => resetChart.getByRole("application").focus());
     expect(await resetChart.findByRole("status")).toHaveTextContent("Shardlow water level");
     expect(resetChart.getByRole("status")).toHaveTextContent("Shardlow flow");
+  });
+
+  it("switches level views while preserving raw values, baseline times and link state", async () => {
+    const first = "2026-11-18T11:30:00.0000000Z";
+    const last = "2026-11-18T11:45:00.0000000Z";
+    useClient(
+      withHistory((body, path) => ({
+        ...body,
+        data: body.data
+          .filter((row) => row.observedAt === first || row.observedAt === last)
+          .map((row) => ({
+            ...row,
+            value: path.includes("colwick") && row.observedAt === last ? -1 : 4,
+          })),
+      })),
+    );
+    await renderCompare({ a: "ea-colwick-level", b: "ea-shardlow-level", oa: "30" });
+    const view = screen.getByRole("combobox", { name: "River level view" });
+    expect(view).toHaveValue("absolute");
+    const user = userEvent.setup();
+    await user.selectOptions(view, "baseline");
+    const chart = within(screen.getByRole("group", { name: /^Shared timeline/ }));
+    const colwick = screen.getByRole("link", { name: "Colwick water level (+30 min)" });
+    const baseline = within(colwick.closest("li")!).getByText(/Baseline observed/);
+    expect(baseline).toHaveTextContent("Baseline observed 18 Nov, 11:30:00");
+    expect(baseline).toHaveTextContent("Displayed 18 Nov, 12:00:00");
+    expect(screen.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
+      /Y axis · Change from baseline \(m\)/,
+    );
+
+    await user.selectOptions(view, "normalised");
+    expect(screen.getByText("Normalisation needs a varying level.")).toBeVisible();
+    const params = new URLSearchParams(location.search);
+    expect(params.get("level")).toBe("normalised");
+    expect(params.get("oa")).toBe("30");
+    const range = screen.getByRole<HTMLAnchorElement>("link", { name: "30 days" });
+    expect(new URL(range.href).searchParams.get("level")).toBe("normalised");
+    const inspector = chart.getByRole("application");
+    await act(async () => inspector.focus());
+    fireEvent.keyDown(inspector, { key: "ArrowRight" });
+    fireEvent.keyDown(inspector, { key: "ArrowRight" });
+    expect(await chart.findByRole("status")).toHaveTextContent("Observed value 4 mASD");
+    expect(chart.getByRole("status")).toHaveTextContent("Normalised level 1 (unitless)");
+    await user.click(screen.getByText(/Compared readings table/, { selector: "summary" }));
+    expect(within(screen.getByRole("table")).getByText("-1")).toBeVisible();
+
+    await user.selectOptions(view, "absolute");
+    expect(new URLSearchParams(location.search).has("level")).toBe(false);
   });
 
   it("labels independent local datum scales for levels from different stations", async () => {
