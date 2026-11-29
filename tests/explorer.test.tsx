@@ -241,6 +241,7 @@ describe("measurement explorer", () => {
   function historyResponse(
     url: Parameters<typeof fetch>[0],
     rainfall: HistoryResult = { status: "deferred" },
+    level: HistoryResult = { status: "deferred" },
   ) {
     const { searchParams } = new URL(String(url), window.location.origin);
     const from = searchParams.get("from");
@@ -260,7 +261,12 @@ describe("measurement explorer", () => {
           ? [
               {
                 measurement,
-                result: measurement.kind === "period_total" ? rainfall : { status: "deferred" },
+                result:
+                  measurement.kind === "period_total"
+                    ? rainfall
+                    : measurement.parameter === "level"
+                      ? level
+                      : { status: "deferred" },
               },
             ]
           : [];
@@ -1585,7 +1591,23 @@ describe("measurement explorer", () => {
           stone.kind,
           rangeWindow("30d", now),
         );
-        return historyResponse(url, rainfall);
+        const window = rangeWindow("30d", now);
+        return historyResponse(url, rainfall, {
+          ...window,
+          status: "ok",
+          pages: 1,
+          retrievedAt: new Date(now).toISOString(),
+          coverage: { status: "unknown", gaps: [] },
+          observations: ["2026-11-19T11:30:00Z", "2026-11-19T11:45:00Z"].map(
+            (observedAt, index) => ({
+              observedAt,
+              ingestedAt: observedAt,
+              value: 2 + index,
+              quality: null,
+              revision: 1,
+            }),
+          ),
+        });
       });
     vi.stubGlobal("fetch", (url: Parameters<typeof fetch>[0], init?: RequestInit) =>
       String(url).startsWith("/api/measurements/comparison")
@@ -1685,6 +1707,15 @@ describe("measurement explorer", () => {
     );
     expect(fetchHistory).toHaveBeenCalledTimes(2);
     expect(new URLSearchParams(location.search).get("rain")).toBe("hourly");
+    await user.selectOptions(
+      chart.getByRole("combobox", { name: "River level view" }),
+      "normalised",
+    );
+    expect(chart.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
+      /Normalised level \(0–1, unitless\).*Stone rainfall \(\+30 min\).*Hourly totals/,
+    );
+    expect(fetchHistory).toHaveBeenCalledTimes(2);
+    expect(new URLSearchParams(location.search).get("level")).toBe("normalised");
     expect(new URLSearchParams(location.search).get("ob")).toBe("30");
     await act(async () => finishOldHistory(new Response(null, { status: 503 })));
     expect(chart.queryByRole("alert")).not.toBeInTheDocument();
@@ -1712,7 +1743,7 @@ describe("measurement explorer", () => {
     await user.click(screen.getByRole("button", { name: "Hide catchment" }));
     expect(compare).toHaveAttribute(
       "href",
-      "/compare?a=ea-shardlow-level&b=ea-stone-rainfall&range=30d&rain=hourly&ob=30",
+      "/compare?a=ea-shardlow-level&b=ea-stone-rainfall&range=30d&rain=hourly&level=normalised&ob=30",
     );
     openPanel("Compare (2)");
     await user.click(comparison.getByRole("button", { name: /^Remove Stone · Rainfall/ }));

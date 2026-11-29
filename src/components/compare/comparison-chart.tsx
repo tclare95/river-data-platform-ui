@@ -28,7 +28,8 @@ import {
   type ComparisonSide,
   type ComparisonReading,
 } from "@/lib/compare";
-import { comparisonOffsetLabel, comparisonOffsetMs } from "@/lib/compare-time";
+import { isRiverLevel, levelChangeUnit, levelTransform, type LevelView } from "@/lib/compare-level";
+import { comparisonOffsetLabel, comparisonOffsetMs, shiftComparisonTime } from "@/lib/compare-time";
 import { formatPeriod } from "@/lib/format";
 import { RAINFALL_MODES, type RainfallMode } from "@/lib/history/rainfall-totals";
 import type { HistoryWindow } from "@/lib/history/range";
@@ -49,6 +50,7 @@ export function ComparisonChart({
   rows,
   readings,
   mode,
+  levelView,
   offsets,
   window,
 }: {
@@ -56,6 +58,7 @@ export function ComparisonChart({
   rows: AlignedRow[];
   readings: readonly (readonly ComparisonReading[])[];
   mode: RainfallMode;
+  levelView: LevelView;
   offsets: readonly number[];
   window: HistoryWindow;
 }) {
@@ -76,8 +79,19 @@ export function ComparisonChart({
     const offset = offsets[index];
     const delta = comparisonOffsetMs(offset);
     const gaps = result.coverage.gaps.filter((gap) => gap.reason !== "unknown");
+    const view = isRiverLevel(measurement) ? levelView : "absolute";
+    const transform =
+      observations && view !== "absolute" ? levelTransform(view, observations) : null;
+    const plotReadings = !transform
+      ? observations
+      : transform.status === "ok"
+        ? observations?.map(({ observedAt, value }) => ({
+            observedAt,
+            value: transform.value(value),
+          }))
+        : null;
     const line =
-      observations && buildSeries(observations, measurement.expectedIntervalSeconds, gaps);
+      plotReadings && buildSeries(plotReadings, measurement.expectedIntervalSeconds, gaps);
     const max = readings[index].reduce(
       (max, row) => Math.max(max, "totalMm" in row ? (row.totalMm ?? 0) : 0),
       0,
@@ -104,13 +118,15 @@ export function ComparisonChart({
         line,
         label,
         unit,
+        view,
+        transform,
         ...STYLES[index],
         min: line?.min ?? 0,
         max: line?.max ?? max,
       },
     ];
   });
-  const axes = comparisonAxes(series, (item) => item.measurement);
+  const axes = comparisonAxes(series, (item) => item.measurement, levelView);
   const dual = axes.length === 2;
   const x = timeTicks(start, end);
   const axisSide = (axis: number) => (dual ? (axis === 0 ? "Left axis" : "Right axis") : "Y axis");
@@ -118,8 +134,13 @@ export function ComparisonChart({
   const firstRain = series.find((item) => item.rainfall);
   const legend = series.map((item) => {
     const axisId = axes.findIndex((group) => group.includes(item));
-    const datum = datumSummary(item.measurement);
-    const axis = [axisSide(axisId), item.unit, datum].filter(Boolean).join(" · ");
+    const scale =
+      item.view === "normalised"
+        ? "Normalised level (0–1, unitless)"
+        : item.view === "baseline"
+          ? `Change from baseline (${levelChangeUnit(item.unit)})`
+          : [item.unit, datumSummary(item.measurement)].filter(Boolean).join(" · ");
+    const axis = `${axisSide(axisId)} · ${scale}`;
     // Transparent hatching keeps overlapping interval bars at their actual bounds.
     const pattern =
       item.rainfall && item !== firstRain && rainfallBars
@@ -153,41 +174,63 @@ export function ComparisonChart({
           aria-label="Chart legend"
           className="flex flex-wrap justify-between gap-x-5 gap-y-2 px-2 pb-2"
         >
-          {legend.map(({ measurement, color, dash, rainfall, label, axis, pattern }) => (
-            <li key={measurement.measurementId} className="flex items-start gap-2 text-sm">
-              <svg aria-hidden="true" className="mt-1 shrink-0" width="20" height="12">
-                {rainfall && rainfallBars ? (
-                  <rect
-                    x="4"
-                    y="1"
-                    width="12"
-                    height="10"
-                    fill={pattern ? `url(#${pattern})` : color}
-                    stroke={color}
-                  />
-                ) : (
-                  <line
-                    x1="0"
-                    x2="20"
-                    y1="6"
-                    y2="6"
-                    stroke={color}
-                    strokeWidth="2"
-                    strokeDasharray={dash}
-                  />
-                )}
-              </svg>
-              <div>
-                <Link
-                  href={measurementPath(measurement.measurementId)}
-                  className="link font-medium"
-                >
-                  {label}
-                </Link>
-                <p className="text-xs text-ink-muted">{axis}</p>
-              </div>
-            </li>
-          ))}
+          {legend.map(
+            ({ measurement, color, dash, rainfall, label, axis, pattern, transform, offset }) => (
+              <li key={measurement.measurementId} className="flex items-start gap-2 text-sm">
+                <svg aria-hidden="true" className="mt-1 shrink-0" width="20" height="12">
+                  {rainfall && rainfallBars ? (
+                    <rect
+                      x="4"
+                      y="1"
+                      width="12"
+                      height="10"
+                      fill={pattern ? `url(#${pattern})` : color}
+                      stroke={color}
+                    />
+                  ) : (
+                    <line
+                      x1="0"
+                      x2="20"
+                      y1="6"
+                      y2="6"
+                      stroke={color}
+                      strokeWidth="2"
+                      strokeDasharray={dash}
+                    />
+                  )}
+                </svg>
+                <div>
+                  <Link
+                    href={measurementPath(measurement.measurementId)}
+                    className="link font-medium"
+                  >
+                    {label}
+                  </Link>
+                  <p className="text-xs text-ink-muted">{axis}</p>
+                  {transform?.status === "ok" && transform.baseline ? (
+                    <p className="text-xs text-ink-muted">
+                      Baseline observed <InspectionTime value={transform.baseline.observedAt} />
+                      {offset !== 0 ? (
+                        <>
+                          {" "}
+                          · Displayed{" "}
+                          <InspectionTime
+                            value={shiftComparisonTime(transform.baseline.observedAt, offset)}
+                          />
+                        </>
+                      ) : null}
+                    </p>
+                  ) : transform?.status === "insufficient" ? (
+                    <p className="text-xs text-ink-muted">
+                      Normalisation needs at least two observations.
+                    </p>
+                  ) : transform?.status === "constant" ? (
+                    <p className="text-xs text-ink-muted">Normalisation needs a varying level.</p>
+                  ) : null}
+                </div>
+              </li>
+            ),
+          )}
         </ul>
       </figcaption>
       <p id={`${patternId}-instructions`} className="sr-only">
@@ -234,9 +277,12 @@ export function ComparisonChart({
               const min = Math.min(...items.map((item) => item.min));
               const max = Math.max(...items.map((item) => item.max));
               const rainfall = items[0].rainfall;
-              const values = rainfall
-                ? { domain: [0, max || 1], ticks: undefined }
-                : valueAxis(min, max);
+              const values =
+                items[0].view === "normalised"
+                  ? { domain: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1] }
+                  : rainfall
+                    ? { domain: [0, max || 1], ticks: undefined }
+                    : valueAxis(min, max);
 
               return (
                 <YAxis
@@ -346,7 +392,7 @@ export function ComparisonChart({
                       {offsets.some((offset) => offset !== 0) ? "Displayed time " : ""}
                       <InspectionTime value={row.time} />
                     </p>
-                    {legend.map(({ index, label, measurement, color, offset }) => {
+                    {legend.map(({ index, label, measurement, color, offset, view, transform }) => {
                       const reading = row.readings[index];
                       if (!reading) return null;
                       return (
@@ -354,7 +400,17 @@ export function ComparisonChart({
                           <p className="font-semibold" style={{ color }}>
                             {label}
                           </p>
+                          {transform ? <span>Observed value </span> : null}
                           <ComparisonValue reading={reading} unit={measurement.unit} />
+                          {transform?.status === "ok" && "value" in reading ? (
+                            <p>
+                              {view === "baseline" ? "Change from baseline" : "Normalised level"}{" "}
+                              {axisNumber.format(transform.value(reading.value))}
+                              {view === "baseline"
+                                ? ` ${levelChangeUnit(measurement.unit)}`
+                                : " (unitless)"}
+                            </p>
+                          ) : null}
                           {offset !== 0 ? (
                             <ComparisonTime reading={reading} offset={offset} />
                           ) : "label" in reading && tickKey(reading.label) !== tickKey(row.time) ? (

@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Comparison } from "@/components/compare/comparison";
+import {
+  ComparisonSelectionFields,
+  ComparisonSelectionLink,
+} from "@/components/compare/comparison-selection-state";
 import { PageMain } from "@/components/container";
 import { PageHeader } from "@/components/page-header";
 import { Attribution, FixtureNote } from "@/components/provenance";
@@ -84,17 +88,16 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
   return (
     <PageMain>
       <PageHeader title="Compare measurements" />
-      <Link
-        href={
-          ids.length
-            ? `/?${compareParams(ids, range === DEFAULT_RANGE ? undefined : range, window, presentation)}`
-            : "/"
-        }
+      <ComparisonSelectionLink
+        ids={ids}
+        period={ids.length ? { range: range === DEFAULT_RANGE ? undefined : range, window } : {}}
+        presentation={presentation}
+        path="/"
         prefetch={false}
         className="link mt-2 inline-flex min-h-10 items-center"
       >
         Back to explorer
-      </Link>
+      </ComparisonSelectionLink>
       {catalogue.mode === "fixture" ? <FixtureNote className="mt-4" /> : null}
 
       {options.length < 2 ? (
@@ -109,19 +112,16 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
                   className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm"
                 >
                   {comparisonLabel(measurement)}
-                  <Link
-                    href={compareHref(
-                      ids.filter((_, i) => i !== index),
-                      range,
-                      window,
-                      presentation,
-                    )}
+                  <ComparisonSelectionLink
+                    ids={ids.filter((_, i) => i !== index)}
+                    period={{ range, window }}
+                    presentation={presentation}
                     prefetch={false}
                     aria-label={`Remove ${comparisonLabel(measurement)}`}
                     className="link inline-flex min-h-11 items-center"
                   >
                     Remove
-                  </Link>
+                  </ComparisonSelectionLink>
                 </li>
               ))}
             </ul>
@@ -135,9 +135,11 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
 
           {selected.length < COMPARE_SLOTS.length && candidates.length ? (
             <form action="/compare" method="get" aria-label="Choose measurements" className="mt-4">
-              {[...viewParams].map(([name, value]) => (
-                <input key={name} type="hidden" name={name} value={value} />
-              ))}
+              <ComparisonSelectionFields
+                ids={ids}
+                period={{ range, window }}
+                presentation={presentation}
+              />
               <label htmlFor="compare-add" className="block text-sm font-medium">
                 {selected.length ? "Add a measurement" : "Choose a measurement"}
               </label>

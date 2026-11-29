@@ -1,3 +1,4 @@
+import { isRiverLevel, levelChangeUnit, LEVEL_VIEWS, type LevelView } from "@/lib/compare-level";
 import type { HistoryResult, PublicObservation } from "@/lib/history/load";
 import {
   comparisonSourceWindow,
@@ -26,6 +27,7 @@ export const DEFAULT_RAINFALL_MODE: RainfallMode = "24h";
 
 export type ComparisonPresentation = {
   mode: RainfallMode;
+  levelView: LevelView;
   offsets: Record<string, number>;
 };
 
@@ -45,11 +47,16 @@ export function readComparisonPresentation(get: (name: string) => unknown): Comp
     }
   }
   const mode = get("rain");
+  const level = get("level");
   return {
     mode:
       typeof mode === "string" && Object.hasOwn(RAINFALL_MODES, mode)
         ? (mode as RainfallMode)
         : DEFAULT_RAINFALL_MODE,
+    levelView:
+      typeof level === "string" && Object.hasOwn(LEVEL_VIEWS, level)
+        ? (level as LevelView)
+        : "absolute",
     offsets,
   };
 }
@@ -60,6 +67,7 @@ export function comparisonPresentationParams(
 ) {
   const params: Record<string, string | undefined> = {
     rain: presentation?.mode === DEFAULT_RAINFALL_MODE ? undefined : presentation?.mode,
+    level: presentation?.levelView === "absolute" ? undefined : presentation?.levelView,
   };
   COMPARE_SLOTS.forEach((slot, index) => {
     const id = ids[index];
@@ -131,7 +139,14 @@ export function comparisonLabel(measurement: PublicMeasurement) {
  */
 const SHARED_LEVEL_DATUMS = new Set(["AOD", "ODN"]);
 
-export function sharesScale(a: PublicMeasurement, b: PublicMeasurement): boolean {
+export function sharesScale(
+  a: PublicMeasurement,
+  b: PublicMeasurement,
+  levelView: LevelView = "absolute",
+): boolean {
+  if (levelView !== "absolute" && isRiverLevel(a) && isRiverLevel(b)) {
+    return levelView === "normalised" || levelChangeUnit(a.unit) === levelChangeUnit(b.unit);
+  }
   if (a.parameter !== b.parameter || a.unit !== b.unit || a.kind !== b.kind) return false;
   if (a.kind === "period_total") return a.periodSeconds === b.periodSeconds;
   if (a.parameter !== "level") return true;
@@ -142,10 +157,13 @@ export function sharesScale(a: PublicMeasurement, b: PublicMeasurement): boolean
 export function comparisonAxes<T>(
   items: readonly T[],
   measurement: (item: T) => PublicMeasurement,
+  levelView: LevelView = "absolute",
 ) {
   const axes: T[][] = [];
   for (const item of items) {
-    const shared = axes.find(([first]) => sharesScale(measurement(first), measurement(item)));
+    const shared = axes.find(([first]) =>
+      sharesScale(measurement(first), measurement(item), levelView),
+    );
     if (shared) shared.push(item);
     else axes.push([item]);
   }

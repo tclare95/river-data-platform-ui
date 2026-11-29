@@ -16,6 +16,7 @@ import {
   type ComparisonSide,
   type ComparisonPresentation,
 } from "@/lib/compare";
+import { isRiverLevel, LEVEL_VIEWS, type LevelView } from "@/lib/compare-level";
 import { comparisonOffsetLabel, MAX_COMPARISON_OFFSET } from "@/lib/compare-time";
 import {
   comparisonWindowLabel,
@@ -159,7 +160,7 @@ export function ComparisonBody({
   const span = period.window
     ? comparisonWindowLabel(period.window)
     : HISTORY_RANGES[period.range].label;
-  const { mode, offsets: offsetById } = presentation;
+  const { mode, levelView, offsets: offsetById } = presentation;
   const offsets = useMemo(
     () =>
       sourceSides.map(({ measurement: { measurementId } }) =>
@@ -199,10 +200,40 @@ export function ComparisonBody({
   return (
     <div className="space-y-4">
       <Announce targetId={statusId} text={`Showing ${span} for ${sides.length} measurements`} />
+      {sides.some(({ measurement }) => isRiverLevel(measurement)) ? (
+        <div>
+          <label className="flex w-fit flex-wrap items-center gap-2 text-sm font-medium">
+            River level view
+            <select
+              className="min-h-10 rounded border border-line-strong bg-surface px-2"
+              value={levelView}
+              onChange={(event) =>
+                onPresentationChange({
+                  ...presentation,
+                  levelView: event.target.value as LevelView,
+                })
+              }
+            >
+              {Object.entries(LEVEL_VIEWS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {levelView === "normalised" ? (
+            <p className="mt-1 text-sm text-ink-muted">
+              Each gauge is scaled to its own observed range in this window. Use this view to
+              compare the shape of level changes. The scale cannot establish equivalent flow,
+              channel conditions or navigability.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {hasRainfall ? (
         <RainfallModeControl
           mode={mode}
-          onChange={(mode) => onPresentationChange({ mode, offsets: offsetById })}
+          onChange={(mode) => onPresentationChange({ ...presentation, mode })}
         />
       ) : null}
       {sides.some(({ result }) => result.status === "ok") ? (
@@ -223,7 +254,7 @@ export function ComparisonBody({
                   offset={offsets[index]}
                   onChange={(offset) =>
                     onPresentationChange({
-                      mode,
+                      ...presentation,
                       offsets: { ...offsetById, [measurement.measurementId]: offset },
                     })
                   }
@@ -240,6 +271,7 @@ export function ComparisonBody({
           rows={rows}
           readings={series}
           mode={mode}
+          levelView={levelView}
           offsets={offsets}
           window={window}
         />
