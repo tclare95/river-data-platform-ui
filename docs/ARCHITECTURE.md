@@ -97,9 +97,9 @@ point. Directions are loaded on demand and only combined within the same release
 For a downstream offset, the map describes where the published sample lies along the river because the public
 response supplies the distance only. The catchment is modelled drainage and leaves the station comparison untouched.
 
-Live signed access is awaiting verification. The stage needs the River Lambda release that admits the dedicated
-UI role and that role's `--ui --river` caller policy applied before a signed smoke from the corresponding Vercel
-environment. See the [RDP rollout instructions](https://github.com/tclare95/river-data-platform/blob/main/docs/PRODUCTION-READ-API.md#rdp-ui-caller).
+Production RDP has River Tracer and the dedicated UI caller grant. Staging River Tracer is disabled. The
+[production caller runbook](https://github.com/tclare95/river-data-platform/blob/main/docs/PRODUCTION-READ-API.md#rdp-ui-caller)
+describes the role setup. See the signed deployment smoke below for end-to-end verification.
 
 ### Catchment measurement discovery
 
@@ -145,8 +145,7 @@ the UI caller policy rendered with `--ui --river`, and the stage released with d
 application route in the Vercel Firewall rate-limit rule. See the
 [RDP activation contract](https://github.com/tclare95/river-data-platform/blob/2371698f6cb1ab8a3a9499c26b3efc9f635b667e/docs/READ-API.md#catchment-measurement-discovery).
 
-Run the signed smoke from the Vercel UI Preview against staging and repeat from Production against production
-after its separate activation. Using that environment's existing OIDC → STS UI role, sign
+Run the signed smoke from Vercel Production, or from Preview once the staging feature is enabled. Using that environment's existing OIDC → STS UI role, sign
 `GET /v1/river/locate?lon=-1.07846&lat=52.95344` at Colwick. Take its returned token and sign
 `GET /v1/river/upstream-measurements?lon=-1.07846&lat=52.95344&release=<token>`; expect 200
 `available` and the same release. Repeat with a well-formed token different from the active one and expect
@@ -225,7 +224,7 @@ These are display thresholds for small fluctuations. The remaining rates are ris
 
 ## Shareable Explorer views
 
-Explorer query parameters carry the public station or river point, map viewport, map filters and visible layers, comparison IDs, a rolling 24-hour, 3-day, 7-day or 30-day preset or a fixed historical window, rainfall transformation and per-series offsets. The copy action uses only those validated fields and the selected catalogue type. Free-text search, unrelated parameters and fragments stay out of copied links. Provider selections also carry their public reference position. If the viewport read cannot resolve a shared selection, the UI uses one bounded inventory lookup around that position and checks the station key.
+Explorer query parameters carry the public station or river point, map viewport, map filters and visible layers, comparison IDs, a rolling 24-hour, 3-day, 7-day or 30-day preset or a fixed historical window, rainfall transformation, level view and per-series offsets. The copy action uses only those validated fields and the selected catalogue type. Free-text search, unrelated parameters and fragments stay out of copied links. Provider selections also carry their public reference position. If the viewport read cannot resolve a shared selection, the UI uses one bounded inventory lookup around that position and checks the station key.
 
 Explorer checks comparison IDs against its public catalogue and the existing axis limit before requesting history. Restoring a view uses the existing read-only history, river trace and area inventory routes. Rolling presets end at the latest whole UTC hour. Date selection uses inclusive UTC calendar dates, with an exclusive end at midnight after the final day. Previous and next period move by the displayed duration, bounded by the latest UTC hour.
 
@@ -240,10 +239,16 @@ Each step is a separately approved operator action ([RDP PRODUCTION-READ-API.md#
 3. In this Vercel project, enable OIDC (team issuer mode) and set server-only variables per environment: `RDP_DATA_MODE=live`, `RDP_AWS_REGION=eu-west-1`, `RDP_READ_API_URL=https://<api-id>.execute-api.eu-west-1.amazonaws.com/<stage>`, `RDP_ROLE_ARN=<UiRoleArn output>`. Preview binds to staging and Production to production.
 4. Add the Vercel Firewall rate-limit rule for `/api/measurements/*`, `/measurements/*` and `/compare` (each page view can make upstream reads).
 
-Status (20 November 2026): steps 1–3 are done for both stages, and signed reads are verified on Preview (staging) and Production (production). Step 4 is not yet configured. See [MVP acceptance](MVP.md). 5. Verify signed reads on a Preview deployment before Production. Until steps 1–3 are done, live mode shows _unavailable_ (403), never sample data.
+The [20 November MVP acceptance](MVP.md) verified signed observation reads on Preview and Production. The
+Vercel Firewall rule was outstanding at that check. Include the bounded discovery and River Tracer routes in scope
+when reviewing the rule. Verify signed reads from the relevant deployment after changing caller, stage or route configuration.
+Live mode reports an unavailable state when access fails.
 
-Production has inventory reads and the UI caller grant. Staging has inventory disabled, so Vercel Preview and local fixture mode show the inventory unavailable state at eligible zooms. The signed production read and production function cancellation still need a deployment smoke check. Include `/api/discovery/area` in the Vercel Firewall rate-limit scope when configuring it. [RDP production enablement evidence](https://github.com/tclare95/river-data-platform/blob/main/docs/evidence/inventory/PRODUCTION-ENABLEMENT.md)
+Production RDP has EA inventory reads and the UI caller grant. Staging inventory is disabled, so Preview and local
+fixtures show inventory unavailable at eligible zooms. The RDP evidence records an operator inventory read and the
+caller grant. A browser-to-RDP production smoke for inventory and request cancellation remains unrecorded.
+See [RDP inventory status](https://github.com/tclare95/river-data-platform/blob/main/docs/INVENTORY.md).
 
 ## Backend dependency
 
-Catalogue geography follows [RDP #129's consumer handoff](https://github.com/tclare95/river-data-platform/blob/3c49572/docs/CATALOGUE-GEOGRAPHY.md) (observation read API OpenAPI 1.1.0). The adapter accepts older responses and omits malformed or unrecognised geography. The public projection includes verified river names, verified coordinates with their provider resolution, and allowlisted EA station evidence links. Retrieval time stays in the adapter.
+Catalogue geography follows the [RDP consumer contract](https://github.com/tclare95/river-data-platform/blob/main/docs/CATALOGUE-GEOGRAPHY.md) and resolves from the managed catalogue. The adapter accepts older responses and omits malformed or unrecognised geography. The public projection includes verified river names, verified coordinates with their provider resolution, and allowlisted EA station evidence links. Retrieval time stays in the adapter.
