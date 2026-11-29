@@ -20,16 +20,16 @@ The MVP lets a visitor, without an account, discover a published RDP measurement
 
 Automated: `npm run check` passes (301 tests, build, bundle scan).
 
-## Minimum remaining production configuration
+## Production follow-ups recorded on 20 November 2026
 
 1. Merge this PR; Production deploys from `main`. Then open `/compare?a=ea-shardlow-level&b=ea-shardlow-flow` on Production to confirm the comparison with real series.
 2. Add a Vercel Firewall rate-limit rule (per IP, for example 60/min) on `/api/measurements/*`, `/measurements/*` and `/compare`. This is an operator action in the Vercel dashboard. The per-instance budget already protects RDP's shared throttle.
 
 Everything else is already configured: OIDC (team issuer), the per-environment `RDP_*` variables, per-stage UI caller roles, and functions in `dub1`.
 
-## Known limits (post-MVP)
+## Historical limits and later additions
 
-- **Map:** waits for verified coordinates ([RDP #129](https://github.com/tclare95/river-data-platform/issues/129), open).
+- **Map:** the 20 November MVP awaited verified coordinates. The map and subsequent Explorer changes are documented in the [current product baseline](PRODUCT.md).
 - **Rainfall:** station detail opens with accumulated totals and a daily chart. The shared comparison uses a rolling 24-hour total by default. Both retain native and hourly views, and every derived total shows interval or label coverage.
 - **Not-found pages:** a `notFound()` 404 has a correct status and `noindex`, but its HTML body is filled in only by JavaScript. This reproduces with a one-line route on Next 16.4.6; unmatched URLs render fully.
 - **History latency:** each assembled history has a 20-second deadline from the start of its load. Earlier page work, such as loading the latest reading, has its own budget. An in-flight upstream read still has its per-call deadline.

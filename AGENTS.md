@@ -18,15 +18,15 @@ Consult current code/contracts in RDP before making integration assumptions.
 - The UI **may have its own Next.js application API** for UI-specific operations, access checks or browser-facing bounded data responses. This is _not_ a generic upstream proxy or a new canonical backend.
 - Access the AWS_IAM/SigV4 RDP read service **server-side only**, using dedicated Vercel-project OIDC → STS → read-only role. No browser AWS credentials, private API hostnames, archive access or `NEXT_PUBLIC_` server secrets.
 - Reuse published measurement IDs, units, timestamps, quality, datum, provenance, freshness and coverage semantics. Do not invent locations, live values, continuous data or new domain rules.
-- The RDP measurement catalogue provides optional verified geography; see [RDP #129](https://github.com/tclare95/river-data-platform/issues/129). Make discovery usable as a list without a map.
+- The RDP measurement catalogue provides verified geography where available. Preserve the accessible station list independently of map rendering and provider inventory.
 - Never modify isHPPOpen production behaviour, RDP ingestion/selection or canonical observations from this repository.
-- User accounts, alerts, playgrounds, custom datasets, developer APIs and model execution are deferred.
+- Follow the RDP roadmap for later slices. C9 owns account and community-collection requirements.
 
 ## Design
 
 Simple, clean and river-first. Keep copy short and useful. **No eyebrows, shoulders, pre-headings, redundant explanatory/justification text, ornamental badges or dashboard clutter.** Use real content hierarchy, measured spacing, clear states and mobile-friendly layouts.
 
-Design for different kinds of visitors. Start with a searchable list; let detail and analysis progressively reveal more. Distinguish unavailable, not collected, stale and unknown states. Never present an observation as a safety recommendation.
+Design for different kinds of visitors. Use the map as the primary Explorer workspace, with searchable list fallback and progressively disclosed detail and analysis. Distinguish unavailable, not collected, stale and unknown states. Never present an observation as a safety recommendation.
 
 ## UI foundation
 
