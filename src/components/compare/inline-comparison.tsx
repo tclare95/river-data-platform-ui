@@ -2,17 +2,22 @@
 
 import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { Button } from "@/components/button";
-import { RangeNav } from "@/components/history/history-controls";
+import { ComparisonPeriodNav } from "@/components/compare/comparison-period-nav";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import { compareParams, type ComparisonHistory } from "@/lib/compare";
-import { HISTORY_RANGES, type HistoryRange } from "@/lib/history/range";
-import type { ComparisonPresentation } from "@/lib/explorer-state";
+import { compareParams, type ComparisonHistory, type ComparisonPresentation } from "@/lib/compare";
+import {
+  comparisonWindowLabel,
+  HISTORY_RANGES,
+  type ComparisonPeriod,
+  type HistoryWindow,
+} from "@/lib/history/range";
 
 const ComparisonBody = lazy(async () => ({
   default: (await import("./comparison-body")).ComparisonBody,
 }));
 
 type Result = ComparisonHistory | "unavailable" | "too_large";
+type LoadedWindow = { query: string; now: number; window: HistoryWindow };
 
 type PresentationProps = {
   presentation: ComparisonPresentation;
@@ -21,15 +26,17 @@ type PresentationProps = {
 
 function InlineHistory({
   query,
-  range,
+  period,
   count,
   statusId,
+  onWindowLoaded,
   ...presentationProps
 }: PresentationProps & {
   query: string;
-  range: HistoryRange;
+  period: ComparisonPeriod;
   count: number;
   statusId: string;
+  onWindowLoaded: (window: LoadedWindow) => void;
 }) {
   const [result, setResult] = useState<Result>();
   const [attempt, setAttempt] = useState(0);
@@ -46,11 +53,12 @@ function InlineHistory({
             ? "too_large"
             : "unavailable";
         if (!controller.signal.aborted) {
-          setResult(
-            !result || (typeof result === "object" && (!result.data || !result.window))
-              ? "unavailable"
-              : result,
-          );
+          if (result && typeof result === "object" && result.data && result.window) {
+            onWindowLoaded({ query, window: result.window, now: Date.now() });
+            setResult(result);
+          } else {
+            setResult(result === "too_large" ? result : "unavailable");
+          }
         }
       } catch {
         if (!controller.signal.aborted) setResult("unavailable");
@@ -58,11 +66,11 @@ function InlineHistory({
     }
     void load();
     return () => controller.abort();
-  }, [query, attempt]);
+  }, [query, attempt, onWindowLoaded]);
 
   const loading = (
     <LoadingState
-      label={`Loading ${HISTORY_RANGES[range].label} for ${count} measurements`}
+      label={`Loading ${period.window ? comparisonWindowLabel(period.window) : HISTORY_RANGES[period.range].label} for ${count} measurements`}
       lines={8}
     />
   );
@@ -96,7 +104,7 @@ function InlineHistory({
       <ComparisonBody
         sides={result.data}
         window={result.window}
-        range={range}
+        period={period}
         statusId={statusId}
         {...presentationProps}
       />
@@ -106,35 +114,42 @@ function InlineHistory({
 
 export function InlineComparison({
   ids,
-  range,
-  onRangeChange,
+  period,
+  onPeriodChange,
   ...presentationProps
 }: PresentationProps & {
   ids: readonly string[];
-  range: HistoryRange;
-  onRangeChange: (range: HistoryRange) => void;
+  period: ComparisonPeriod;
+  onPeriodChange: (period: ComparisonPeriod) => void;
 }) {
-  const query = compareParams(ids, range).toString();
+  const query = compareParams(ids, period.range, period.window).toString();
   const statusId = useId();
+  const [loaded, setLoaded] = useState<LoadedWindow>();
   return (
     <section aria-labelledby="explorer-comparison" className="mt-5 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="explorer-comparison" tabIndex={-1} className="text-lg font-semibold tracking-tight">
-          Comparison history
-        </h2>
-        <RangeNav range={range} onRangeChange={onRangeChange} />
-      </div>
+      <h2 id="explorer-comparison" tabIndex={-1} className="text-lg font-semibold tracking-tight">
+        Comparison history
+      </h2>
+      <ComparisonPeriodNav
+        period={period}
+        now={loaded?.now}
+        rollingWindow={loaded?.query === query ? loaded.window : undefined}
+        onChange={onPeriodChange}
+      />
       <p key={query} id={statusId} role="status" className="sr-only" />
-      <div className="mt-4">
-        <InlineHistory
-          key={query}
-          query={query}
-          range={range}
-          count={ids.length}
-          statusId={statusId}
-          {...presentationProps}
-        />
-      </div>
+      {period.window !== null ? (
+        <div className="mt-4">
+          <InlineHistory
+            key={query}
+            query={query}
+            period={period}
+            count={ids.length}
+            statusId={statusId}
+            onWindowLoaded={setLoaded}
+            {...presentationProps}
+          />
+        </div>
+      ) : null}
     </section>
   );
 }

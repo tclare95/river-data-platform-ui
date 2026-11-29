@@ -14,7 +14,7 @@ import {
   needsMoreCompareAxes,
   readCompareQuery,
 } from "@/lib/compare";
-import { loadComparable } from "@/lib/compare-load";
+import { loadComparable, loadComparison } from "@/lib/compare-load";
 import { DEFAULT_RANGE } from "@/lib/history/range";
 import { parameterLabel } from "@/lib/labels";
 import type { PublicMeasurement } from "@/lib/rdp/public";
@@ -58,7 +58,9 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
     return measurement ? [measurement] : [];
   });
   const ids = selected.map(({ measurementId }) => measurementId);
-  const { range } = query;
+  const { range, window, presentation } = query;
+  const viewParams = compareParams(ids, range, window, presentation);
+  const now = new Date().getTime();
   const error =
     query.repeated || selected.length < uniqueIds.size
       ? "One of those measurements isn’t available to compare. Choose another."
@@ -84,7 +86,9 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
       <PageHeader title="Compare measurements" />
       <Link
         href={
-          ids.length ? `/?${compareParams(ids, range === DEFAULT_RANGE ? undefined : range)}` : "/"
+          ids.length
+            ? `/?${compareParams(ids, range === DEFAULT_RANGE ? undefined : range, window, presentation)}`
+            : "/"
         }
         prefetch={false}
         className="link mt-2 inline-flex min-h-10 items-center"
@@ -109,6 +113,8 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
                     href={compareHref(
                       ids.filter((_, i) => i !== index),
                       range,
+                      window,
+                      presentation,
                     )}
                     prefetch={false}
                     aria-label={`Remove ${comparisonLabel(measurement)}`}
@@ -129,8 +135,8 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
 
           {selected.length < COMPARE_SLOTS.length && candidates.length ? (
             <form action="/compare" method="get" aria-label="Choose measurements" className="mt-4">
-              {ids.map((id, index) => (
-                <input key={id} type="hidden" name={COMPARE_SLOTS[index]} value={id} />
+              {[...viewParams].map(([name, value]) => (
+                <input key={name} type="hidden" name={name} value={value} />
               ))}
               <label htmlFor="compare-add" className="block text-sm font-medium">
                 {selected.length ? "Add a measurement" : "Choose a measurement"}
@@ -170,7 +176,6 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
                   Add
                 </button>
               </div>
-              <input type="hidden" name="range" value={range} />
               {hasIncompatible ? (
                 <p id="compare-scales" className="mt-2 text-sm text-ink-muted">
                   The chart supports two axes. Measurements that need a third have a different type,
@@ -183,7 +188,14 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
           ) : null}
 
           {ready ? (
-            <Comparison measurements={selected} range={range} />
+            <Comparison
+              key={viewParams.toString() + (window === null ? ":invalid" : "")}
+              ids={ids}
+              period={{ range, window }}
+              now={now}
+              initialPresentation={presentation}
+              results={window === null ? null : loadComparison(selected, range, window, now)}
+            />
           ) : example && !error && selected.length === 0 ? (
             <p className="mt-6 text-sm text-ink-muted">
               For example,{" "}

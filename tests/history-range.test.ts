@@ -22,7 +22,7 @@ describe("parseRange", () => {
     expect(DEFAULT_RANGE).toBe("7d");
     expect(parseRange("7d")).toBe("7d");
     expect(parseRange("30d")).toBe("30d");
-    expect(Object.keys(HISTORY_RANGES)).toEqual(["7d", "30d"]);
+    expect(Object.keys(HISTORY_RANGES)).toEqual(["24h", "3d", "7d", "30d"]);
   });
 });
 

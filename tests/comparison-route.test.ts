@@ -32,12 +32,32 @@ describe("inline comparison history", () => {
     [`${pair}&b=ea-shardlow-flow`, 400],
     [`${pair}&range=365d`, 400],
     [`${pair}&range=7d&range=30d`, 400],
+    [`${pair}&from=2026-11-01T00:00:00.000Z`, 400],
+    [`${pair}&from=2026-10-01T00:00:00.000Z&to=2026-11-01T00:00:00.000Z`, 400],
+    [`${pair}&from=2026-11-01T00:15:00.000Z&to=2026-11-02T00:00:00.000Z`, 400],
+    [`${pair}&from=2026-11-19T00:00:00.000Z&to=2026-11-20T00:00:00.000Z`, 400],
     [`${pair}&e=extra`, 400],
     ["a=ea-shardlow-level&b=unpublished-id", 404],
     [`${pair}&c=ea-shardlow-flow`, 400],
   ])("rejects %s before loading history", async (query, status) => {
     expect((await request(query)).status).toBe(status);
     expect(historyCalls()).toHaveLength(0);
+  });
+
+  it("bounds historical reads to the selected window, shift padding and rainfall lookback", async () => {
+    const window = { from: "2026-11-01T00:00:00.000Z", to: "2026-11-02T00:00:00.000Z" };
+    const response = await request(`${pair}&${new URLSearchParams(window)}`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).window).toEqual(window);
+    expect(historyCalls()).toHaveLength(2);
+    for (const [{ path, query }] of historyCalls()) {
+      const rainfall = path.includes("rainfall");
+      expect(query).toMatchObject({
+        from: rainfall ? "2026-10-24T00:00:00.000Z" : "2026-10-31T00:00:00.000Z",
+        to: rainfall ? "2026-11-03T00:00:00.001Z" : "2026-11-03T00:00:00.000Z",
+        limit: "2000",
+      });
+    }
   });
 
   it("returns public level and interval data and shares unchanged history across selections", async () => {
