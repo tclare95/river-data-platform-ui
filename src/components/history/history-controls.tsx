@@ -4,7 +4,7 @@ import { cx } from "@/lib/cx";
 import { HISTORY_RANGES, type HistoryRange } from "@/lib/history/range";
 import type { Coverage, CoverageGap } from "@/lib/rdp/contract";
 
-function rangeClass(active: boolean) {
+export function rangeClass(active: boolean) {
   return cx(
     "inline-flex min-h-10 items-center rounded px-3 text-sm font-medium",
     active ? "bg-accent text-surface" : "text-accent hover:bg-canvas",
@@ -37,8 +37,8 @@ export function RangeNav({
 )) {
   return (
     <nav aria-label="History range">
-      <ul className="flex gap-1 rounded-md border border-line-strong bg-surface p-1">
-        {(Object.keys(HISTORY_RANGES) as HistoryRange[]).map((key) => (
+      <ul className="flex flex-wrap gap-1 rounded-md border border-line-strong bg-surface p-1">
+        {(["7d", "30d"] as const).map((key) => (
           <li key={key}>
             {hrefFor ? (
               <Link

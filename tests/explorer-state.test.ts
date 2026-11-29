@@ -22,12 +22,16 @@ describe("Explorer links", () => {
       oa: "-1440",
       ob: "30",
       range: "30d",
+      from: "2026-10-01T02:00:00.000Z",
+      to: "2026-10-03T02:00:00.000Z",
       rain: "hourly",
       token: "private query parameter",
     });
     const path = explorerSharePath(state);
     expect(path).not.toContain("private");
     const params = new URL(path, "https://explorer.example").searchParams;
+    expect(params.get("from")).toBe("2026-10-01T02:00:00.000Z");
+    expect(params.get("to")).toBe("2026-10-03T02:00:00.000Z");
     expect(readExplorerState(params)).toEqual({
       ...state,
       query: { q: "", type: "level" },

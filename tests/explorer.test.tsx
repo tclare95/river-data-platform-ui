@@ -243,11 +243,15 @@ describe("measurement explorer", () => {
     rainfall: HistoryResult = { status: "deferred" },
   ) {
     const { searchParams } = new URL(String(url), window.location.origin);
+    const from = searchParams.get("from");
+    const to = searchParams.get("to");
     return Response.json({
       window:
-        rainfall.status === "ok"
-          ? { from: rainfall.from, to: rainfall.to }
-          : { from: "2026-11-12T12:00:00Z", to: "2026-11-19T12:00:00Z" },
+        from && to
+          ? { from, to }
+          : rainfall.status === "ok"
+            ? { from: rainfall.from, to: rainfall.to }
+            : { from: "2026-11-12T12:00:00Z", to: "2026-11-19T12:00:00Z" },
       data: ["a", "b", "c", "d"].flatMap((slot) => {
         const measurement = items.find(
           ({ measurement }) => measurement.measurementId === searchParams.get(slot),
@@ -1708,7 +1712,7 @@ describe("measurement explorer", () => {
     await user.click(screen.getByRole("button", { name: "Hide catchment" }));
     expect(compare).toHaveAttribute(
       "href",
-      "/compare?a=ea-shardlow-level&b=ea-stone-rainfall&range=30d",
+      "/compare?a=ea-shardlow-level&b=ea-stone-rainfall&range=30d&rain=hourly&ob=30",
     );
     openPanel("Compare (2)");
     await user.click(comparison.getByRole("button", { name: /^Remove Stone · Rainfall/ }));
@@ -1884,6 +1888,123 @@ describe("measurement explorer", () => {
     });
     expect(await chart().findByRole("combobox", { name: "Rainfall view" })).toHaveValue("native");
     expect(fetchHistory.mock.calls.every(([url]) => String(url).includes("range=30d"))).toBe(true);
+  });
+
+  it("steps through historical periods and restores a copied window with the comparison settings", async () => {
+    const now = Date.parse("2026-11-19T12:07:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const rainfall = await loadChartHistory(
+      createRdpClient({ mode: "fixture", transport: createFixtureTransport(() => now) }),
+      "ea-stone-rainfall",
+      "period_total",
+      rangeWindow("30d", now),
+    );
+    const fetchHistory = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (url) => historyResponse(url, rainfall));
+    vi.stubGlobal("fetch", fetchHistory);
+    window.history.replaceState(
+      null,
+      "",
+      "/?a=ea-shardlow-level&b=ea-stone-rainfall&rain=hourly&ob=30",
+    );
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const first = render(<MeasurementExplorer items={items} />);
+    openPanel("Compare (2)");
+    const chart = () => within(screen.getByRole("region", { name: "Comparison history" }));
+    const button = (name: string) => chart().getByRole("button", { name });
+    const url = () => new URL(location.href).searchParams;
+    const bounds = () => [url().get("from"), url().get("to")];
+
+    expect(button("Next period")).toBeDisabled();
+    await user.click(button("24 hours"));
+    expect(url().get("range")).toBe("24h");
+    await user.click(button("3 days"));
+    expect(url().get("range")).toBe("3d");
+
+    await user.click(chart().getByText("Choose dates"));
+    fireEvent.change(chart().getByLabelText("Start date (UTC)"), {
+      target: { value: "2026-10-01" },
+    });
+    fireEvent.change(chart().getByLabelText(/End date/), { target: { value: "2026-11-16" } });
+    const callsBefore = fetchHistory.mock.calls.length;
+    await user.click(button("Show dates"));
+    expect(chart().getByRole("alert")).toHaveTextContent("up to 30 days");
+    expect(fetchHistory).toHaveBeenCalledTimes(callsBefore);
+
+    fireEvent.change(chart().getByLabelText("Start date (UTC)"), {
+      target: { value: "2026-11-15" },
+    });
+    await user.click(button("Show dates"));
+    const selected = ["2026-11-15T00:00:00.000Z", "2026-11-17T00:00:00.000Z"];
+    expect(bounds()).toEqual(selected);
+    await user.click(button("Previous period"));
+    expect(bounds()).toEqual(["2026-11-13T00:00:00.000Z", selected[0]]);
+    await user.click(button("Next period"));
+    expect(bounds()).toEqual(selected);
+    expect(await chart().findByRole("combobox", { name: "Rainfall view" })).toHaveValue("hourly");
+    expect(chart().getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
+      /Stone rainfall \(\+30 min\)/,
+    );
+    const full = screen.getByRole<HTMLAnchorElement>("link", { name: "Open full comparison" });
+    expect(new URL(full.href).searchParams.get("from")).toBe(selected[0]);
+    expect(new URL(full.href).searchParams.get("ob")).toBe("30");
+
+    await user.click(button("Return to latest"));
+    expect(bounds()).toEqual([null, null]);
+    expect(button("3 days")).toHaveAttribute("aria-pressed", "true");
+    async function traverse(step: "back" | "forward") {
+      await act(async () => {
+        const popped = new Promise((resolve) =>
+          window.addEventListener("popstate", resolve, { once: true }),
+        );
+        history[step]();
+        await popped;
+      });
+    }
+    await traverse("back");
+    expect(bounds()).toEqual(selected);
+    await traverse("forward");
+    expect(bounds()).toEqual([null, null]);
+    await traverse("back");
+
+    openPanel("Layers");
+    await user.click(screen.getByRole("button", { name: "Copy Explorer link" }));
+    const shared = new URL(copy.mock.calls.at(-1)![0]);
+    expect(Object.fromEntries(shared.searchParams)).toMatchObject({
+      a: "ea-shardlow-level",
+      b: "ea-stone-rainfall",
+      from: selected[0],
+      to: selected[1],
+      rain: "hourly",
+      ob: "30",
+    });
+    first.unmount();
+    window.history.replaceState(null, "", shared);
+    render(<MeasurementExplorer items={items} />);
+    openPanel("Compare (2)");
+    expect(await chart().findByRole("combobox", { name: "Rainfall view" })).toHaveValue("hourly");
+    const [requestUrl] = fetchHistory.mock.calls.at(-1)!;
+    expect(new URL(String(requestUrl), location.origin).searchParams.get("to")).toBe(selected[1]);
+  });
+
+  it("explains an unsupported linked period without loading chart history", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?a=ea-shardlow-level&b=ea-stone-rainfall&from=2026-11-01",
+    );
+    render(<MeasurementExplorer items={items} />);
+    openPanel("Compare (2)");
+    const chart = within(screen.getByRole("region", { name: "Comparison history" }));
+    expect(chart.getByRole("alert")).toHaveTextContent("up to 30 days");
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison?"))).toBe(
+      false,
+    );
+    await userEvent.click(chart.getByRole("button", { name: "Return to latest" }));
+    expect(new URLSearchParams(location.search).has("from")).toBe(false);
+    expect(chart.queryByRole("alert")).toBeNull();
   });
 
   it("restores a station and map controls when traversing Explorer history", async () => {

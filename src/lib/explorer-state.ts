@@ -1,8 +1,11 @@
-import { COMPARE_SLOTS } from "@/lib/compare";
-import { MAX_COMPARISON_OFFSET } from "@/lib/compare-time";
+import {
+  COMPARE_SLOTS,
+  comparisonPresentationParams,
+  readComparisonPresentation,
+  type ComparisonPresentation,
+} from "@/lib/compare";
 import { readQuery, type DiscoveryQuery } from "@/lib/discovery";
-import { RAINFALL_MODES, type RainfallMode } from "@/lib/history/rainfall-totals";
-import { DEFAULT_RANGE, parseRange, type HistoryRange } from "@/lib/history/range";
+import { DEFAULT_RANGE, readComparisonPeriod, type ComparisonPeriod } from "@/lib/history/range";
 import {
   mapSelectionParams,
   mapViewParams,
@@ -13,18 +16,10 @@ import {
 } from "@/lib/map-context";
 import { isMeasurementId } from "@/lib/rdp/contract";
 
-export const DEFAULT_RAINFALL_MODE: RainfallMode = "24h";
-
-export type ComparisonPresentation = {
-  mode: RainfallMode;
-  offsets: Record<string, number>;
-};
-
-export type ExplorerState = {
+export type ExplorerState = ComparisonPeriod & {
   query: DiscoveryQuery;
   map: MapContext;
   ids: string[];
-  range: HistoryRange;
   presentation: ComparisonPresentation;
   invalidSelection: boolean;
 };
@@ -32,7 +27,6 @@ export type ExplorerState = {
 export function readExplorerState(params: SearchParams): ExplorerState {
   const get = (name: string) => singleParam(params, name);
   const ids: string[] = [];
-  const offsets: Record<string, number> = {};
   let invalidSelection = false;
   for (const slot of COMPARE_SLOTS) {
     const id = get(slot);
@@ -42,14 +36,8 @@ export function readExplorerState(params: SearchParams): ExplorerState {
       continue;
     }
     ids.push(id);
-    const offset = get(`o${slot}`);
-    if (typeof offset === "string" && /^-?\d{1,4}$/.test(offset)) {
-      const minutes = Number(offset);
-      if (minutes && Math.abs(minutes) <= MAX_COMPARISON_OFFSET) offsets[id] = minutes;
-    }
   }
 
-  const mode = get("rain");
   const type = get("type");
   return {
     query: readQuery({
@@ -58,14 +46,8 @@ export function readExplorerState(params: SearchParams): ExplorerState {
     }),
     map: readMapContext(params),
     ids,
-    range: parseRange(get("range")),
-    presentation: {
-      mode:
-        typeof mode === "string" && Object.hasOwn(RAINFALL_MODES, mode)
-          ? (mode as RainfallMode)
-          : DEFAULT_RAINFALL_MODE,
-      offsets,
-    },
+    ...readComparisonPeriod(get("range"), get("from"), get("to")),
+    presentation: readComparisonPresentation(get),
     invalidSelection,
   };
 }
@@ -73,17 +55,19 @@ export function readExplorerState(params: SearchParams): ExplorerState {
 export function explorerComparisonParams({
   ids,
   range,
+  window,
   presentation,
-}: Pick<ExplorerState, "ids" | "range" | "presentation">) {
+}: Pick<ExplorerState, "ids" | "range" | "window" | "presentation">) {
+  const presentationParams = comparisonPresentationParams(ids, presentation);
   const params: Record<string, string | undefined> = {
-    range: range === DEFAULT_RANGE ? undefined : range,
-    rain: presentation.mode === DEFAULT_RAINFALL_MODE ? undefined : presentation.mode,
+    ...(window === null
+      ? {}
+      : { range: range === DEFAULT_RANGE ? undefined : range, from: window?.from, to: window?.to }),
+    rain: presentationParams.rain,
   };
   COMPARE_SLOTS.forEach((slot, index) => {
-    const id = ids[index];
-    const offset = id && Object.hasOwn(presentation.offsets, id) ? presentation.offsets[id] : 0;
-    params[slot] = id;
-    params[`o${slot}`] = offset ? String(offset) : undefined;
+    params[slot] = ids[index];
+    params[`o${slot}`] = presentationParams[`o${slot}`];
   });
   return params;
 }

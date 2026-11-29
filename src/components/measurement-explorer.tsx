@@ -86,6 +86,7 @@ export function MeasurementExplorer({
     query: { q, type },
     ids,
     range,
+    window: historicalWindow,
     presentation,
     invalidSelection,
   } = state;
@@ -140,13 +141,15 @@ export function MeasurementExplorer({
   }, [items]);
 
   useEffect(() => {
-    if (!catalogueUnavailable) writeExplorerParams(explorerComparisonParams(state));
+    if (!catalogueUnavailable && state.window !== null)
+      writeExplorerParams(explorerComparisonParams(state));
   }, [catalogueUnavailable, state]);
 
   function updateComparison(
-    change: Partial<Pick<ExplorerState, "ids" | "range" | "presentation">>,
+    change: Partial<Pick<ExplorerState, "ids" | "range" | "window" | "presentation">>,
   ) {
     const next = { ...state, ...change };
+    setShareResult({ copied: false, url: "" });
     writeExplorerParams(explorerComparisonParams(next), true);
     setState(next);
   }
@@ -280,9 +283,9 @@ export function MeasurementExplorer({
                     : `${selected.length} of ${COMPARE_SLOTS.length} selected`}
                   {selected.length === 1 ? " · Add another to compare" : ""}
                 </p>
-                {selected.length >= 2 ? (
+                {selected.length >= 2 && historicalWindow !== null ? (
                   <Link
-                    href={compareHref(ids, sharedRange)}
+                    href={compareHref(ids, sharedRange, historicalWindow, presentation)}
                     prefetch={false}
                     className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-surface hover:bg-accent-strong"
                   >
@@ -325,8 +328,8 @@ export function MeasurementExplorer({
         ids.length >= 2 ? (
           <InlineComparison
             ids={ids}
-            range={range}
-            onRangeChange={(range) => updateComparison({ range })}
+            period={{ range, window: historicalWindow }}
+            onPeriodChange={({ range, window }) => updateComparison({ range, window })}
             presentation={presentation}
             onPresentationChange={(presentation) => updateComparison({ presentation })}
           />

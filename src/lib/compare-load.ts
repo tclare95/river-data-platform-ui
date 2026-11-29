@@ -61,12 +61,16 @@ async function loadComparisonHistory(
 export async function loadComparison(
   measurements: readonly PublicMeasurement[],
   range: HistoryRange,
+  historicalWindow?: HistoryWindow,
+  now = Date.now(),
 ) {
-  const now = Date.now();
-  const window = rangeWindow(range, now);
+  const window = historicalWindow ?? rangeWindow(range, now);
   const source = comparisonSourceWindow(window, MAX_COMPARISON_OFFSET);
-  // Include elapsed time past the visible end for negative offsets. Reuse reads within each minute.
-  source.to = new Date(Math.floor(now / 60_000) * 60_000).toISOString();
+  // Pad both ends for shifts, but stop at the latest elapsed minute to keep reads cacheable.
+  const paddedEnd = comparisonSourceWindow(window, -MAX_COMPARISON_OFFSET).to;
+  source.to = new Date(
+    Math.min(Date.parse(paddedEnd), Math.floor(now / 60_000) * 60_000),
+  ).toISOString();
   const data = await Promise.all(
     measurements.map(async (measurement) => ({
       measurement,

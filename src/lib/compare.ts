@@ -1,19 +1,74 @@
 import type { HistoryResult, PublicObservation } from "@/lib/history/load";
-import { comparisonSourceWindow, shiftComparisonTime } from "@/lib/compare-time";
+import {
+  comparisonSourceWindow,
+  MAX_COMPARISON_OFFSET,
+  shiftComparisonTime,
+} from "@/lib/compare-time";
 import {
   rainfallBounds,
   visibleRainfallIntervals,
   type RainfallInterval,
 } from "@/lib/history/rainfall";
-import type { RainfallTotal } from "@/lib/history/rainfall-totals";
-import { parseRange, type HistoryRange, type HistoryWindow } from "@/lib/history/range";
+import {
+  RAINFALL_MODES,
+  type RainfallMode,
+  type RainfallTotal,
+} from "@/lib/history/rainfall-totals";
+import { readComparisonPeriod, type HistoryRange, type HistoryWindow } from "@/lib/history/range";
 import { formatPeriod } from "@/lib/format";
 import { parameterLabel } from "@/lib/labels";
-import { epochMs, tickKey } from "@/lib/rdp/contract";
+import { epochMs, isMeasurementId, tickKey } from "@/lib/rdp/contract";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
 export const COMPARE_SLOTS = ["a", "b", "c", "d"] as const;
 export const MAX_COMPARE_AXES = 2;
+export const DEFAULT_RAINFALL_MODE: RainfallMode = "24h";
+
+export type ComparisonPresentation = {
+  mode: RainfallMode;
+  offsets: Record<string, number>;
+};
+
+export function readComparisonPresentation(get: (name: string) => unknown): ComparisonPresentation {
+  const offsets: Record<string, number> = {};
+  const seen = new Set<string>();
+  for (const slot of COMPARE_SLOTS) {
+    const id = get(slot);
+    if (!isMeasurementId(id) || seen.has(id)) continue;
+    seen.add(id);
+    const offset = get(`o${slot}`);
+    if (typeof offset === "string" && /^-?\d{1,4}$/.test(offset)) {
+      const minutes = Number(offset);
+      if (minutes && Math.abs(minutes) <= MAX_COMPARISON_OFFSET) {
+        offsets[id] = minutes;
+      }
+    }
+  }
+  const mode = get("rain");
+  return {
+    mode:
+      typeof mode === "string" && Object.hasOwn(RAINFALL_MODES, mode)
+        ? (mode as RainfallMode)
+        : DEFAULT_RAINFALL_MODE,
+    offsets,
+  };
+}
+
+export function comparisonPresentationParams(
+  ids: readonly string[],
+  presentation?: ComparisonPresentation,
+) {
+  const params: Record<string, string | undefined> = {
+    rain: presentation?.mode === DEFAULT_RAINFALL_MODE ? undefined : presentation?.mode,
+  };
+  COMPARE_SLOTS.forEach((slot, index) => {
+    const id = ids[index];
+    const offsets = presentation?.offsets;
+    const offset = id && offsets && Object.hasOwn(offsets, id) ? offsets[id] : 0;
+    params[`o${slot}`] = offset ? String(offset) : undefined;
+  });
+  return params;
+}
 
 export function readCompareQuery(
   params: Record<string, string | string[] | undefined> | URLSearchParams,
@@ -27,21 +82,39 @@ export function readCompareQuery(
   return {
     ids: values.filter((value): value is string => typeof value === "string" && value !== ""),
     repeated: values.some(Array.isArray),
-    range: parseRange(get("range")),
+    ...readComparisonPeriod(get("range"), get("from"), get("to")),
+    presentation: readComparisonPresentation(get),
   };
 }
 
-export function compareParams(ids: readonly string[], range?: HistoryRange) {
+export function compareParams(
+  ids: readonly string[],
+  range?: HistoryRange,
+  window?: HistoryWindow | null,
+  presentation?: ComparisonPresentation,
+) {
   const params = new URLSearchParams();
   COMPARE_SLOTS.forEach((slot, index) => {
     if (ids[index]) params.set(slot, ids[index]);
   });
   if (range) params.set("range", range);
+  if (window) {
+    params.set("from", window.from);
+    params.set("to", window.to);
+  }
+  for (const [name, value] of Object.entries(comparisonPresentationParams(ids, presentation))) {
+    if (value) params.set(name, value);
+  }
   return params;
 }
 
-export function compareHref(ids: readonly string[] = [], range?: HistoryRange) {
-  const search = compareParams(ids, range).toString();
+export function compareHref(
+  ids: readonly string[] = [],
+  range?: HistoryRange,
+  window?: HistoryWindow | null,
+  presentation?: ComparisonPresentation,
+) {
+  const search = compareParams(ids, range, window, presentation).toString();
   return search ? `/compare?${search}` : "/compare";
 }
 

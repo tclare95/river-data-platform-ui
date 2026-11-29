@@ -14,10 +14,15 @@ import {
   comparisonReadings,
   comparisonWindowResult,
   type ComparisonSide,
+  type ComparisonPresentation,
 } from "@/lib/compare";
 import { comparisonOffsetLabel, MAX_COMPARISON_OFFSET } from "@/lib/compare-time";
-import { DEFAULT_RAINFALL_MODE, type ComparisonPresentation } from "@/lib/explorer-state";
-import { HISTORY_RANGES, type HistoryRange, type HistoryWindow } from "@/lib/history/range";
+import {
+  comparisonWindowLabel,
+  HISTORY_RANGES,
+  type ComparisonPeriod,
+  type HistoryWindow,
+} from "@/lib/history/range";
 import { missingLabels, rainfallBounds, visibleRainfallIntervals } from "@/lib/history/rainfall";
 import { rainfallTotals, type RainfallMode } from "@/lib/history/rainfall-totals";
 import { parameterLabel } from "@/lib/labels";
@@ -86,12 +91,12 @@ function SeriesStatus({
   side,
   span,
   mode,
-  shifted,
+  displayedWindow,
 }: {
   side: ComparisonSide;
   span: string;
   mode: RainfallMode;
-  shifted: boolean;
+  displayedWindow: boolean;
 }) {
   const { measurement, result } = side;
   const label = title(measurement);
@@ -112,7 +117,7 @@ function SeriesStatus({
   if (comparisonReadings(result).length === 0) {
     return (
       <EmptyState
-        title={`${label}: no readings ${shifted ? "in the displayed window" : `in the last ${span}`}`}
+        title={`${label}: no readings ${displayedWindow ? "in the displayed window" : `in the last ${span}`}`}
       >
         <CoverageNote coverage={result.coverage} />
       </EmptyState>
@@ -139,25 +144,22 @@ function SeriesStatus({
 export function ComparisonBody({
   sides: sourceSides,
   window,
-  range,
+  period,
   statusId,
   presentation,
   onPresentationChange,
 }: {
   sides: ComparisonSide[];
   window: HistoryWindow;
-  range: HistoryRange;
+  period: ComparisonPeriod;
   statusId: string;
-  presentation?: ComparisonPresentation;
-  onPresentationChange?: (presentation: ComparisonPresentation) => void;
+  presentation: ComparisonPresentation;
+  onPresentationChange: (presentation: ComparisonPresentation) => void;
 }) {
-  const span = HISTORY_RANGES[range].label;
-  const [localPresentation, setLocalPresentation] = useState<ComparisonPresentation>({
-    offsets: {},
-    mode: DEFAULT_RAINFALL_MODE,
-  });
-  const { mode, offsets: offsetById } = presentation ?? localPresentation;
-  const updatePresentation = onPresentationChange ?? setLocalPresentation;
+  const span = period.window
+    ? comparisonWindowLabel(period.window)
+    : HISTORY_RANGES[period.range].label;
+  const { mode, offsets: offsetById } = presentation;
   const offsets = useMemo(
     () =>
       sourceSides.map(({ measurement: { measurementId } }) =>
@@ -200,7 +202,7 @@ export function ComparisonBody({
       {hasRainfall ? (
         <RainfallModeControl
           mode={mode}
-          onChange={(mode) => updatePresentation({ mode, offsets: offsetById })}
+          onChange={(mode) => onPresentationChange({ mode, offsets: offsetById })}
         />
       ) : null}
       {sides.some(({ result }) => result.status === "ok") ? (
@@ -220,7 +222,7 @@ export function ComparisonBody({
                   label={title(measurement)}
                   offset={offsets[index]}
                   onChange={(offset) =>
-                    updatePresentation({
+                    onPresentationChange({
                       mode,
                       offsets: { ...offsetById, [measurement.measurementId]: offset },
                     })
@@ -249,7 +251,7 @@ export function ComparisonBody({
           side={side}
           span={span}
           mode={mode}
-          shifted={offsets[index] !== 0}
+          displayedWindow={Boolean(period.window) || offsets[index] !== 0}
         />
       ))}
       {rows.length > 0 ? (

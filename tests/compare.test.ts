@@ -27,16 +27,19 @@ function measure(overrides: Partial<PublicMeasurement>): PublicMeasurement {
 }
 
 describe("comparison query", () => {
-  it("reads single values, flags repeated ones and defaults the range", () => {
+  it("reads single values and flags repeated measurements and unsupported periods", () => {
     expect(readCompareQuery({ a: "ea-a", b: "ea-b", range: "30d" })).toEqual({
       ids: ["ea-a", "ea-b"],
       repeated: false,
       range: "30d",
+      presentation: { mode: "24h", offsets: {} },
     });
     expect(readCompareQuery({ a: ["ea-a", "ea-c"], b: "", range: "1y" })).toEqual({
       ids: [],
       repeated: true,
       range: "7d",
+      window: null,
+      presentation: { mode: "24h", offsets: {} },
     });
   });
 
@@ -48,7 +51,7 @@ describe("comparison query", () => {
     expect(href).toBe("/compare?a=ea-b&b=ea-a&c=ea-c&d=ea-d&range=30d");
     expect(
       readCompareQuery(Object.fromEntries(new URL(href, "https://example.test").searchParams)),
-    ).toEqual({ ids, repeated: false, range: "30d" });
+    ).toEqual({ ids, repeated: false, range: "30d", presentation: { mode: "24h", offsets: {} } });
   });
 });
 

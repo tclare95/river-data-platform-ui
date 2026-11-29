@@ -8,6 +8,8 @@ import { createFixtureTransport } from "@/lib/rdp/fixture";
 import type { RdpTransport } from "@/lib/rdp/transport";
 
 let getClient: () => RdpClient;
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("@/lib/rdp/server", () => ({ getRdpClient: () => getClient() }));
 vi.mock("recharts", async (importOriginal) => {
@@ -44,6 +46,11 @@ function withHistory(
 }
 
 async function renderCompare(params: Record<string, string | string[]>) {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    for (const entry of Array.isArray(value) ? value : [value]) search.append(name, entry);
+  }
+  history.replaceState(null, "", `/compare?${search}`);
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   const page = await ComparePage({
     params: Promise.resolve({}),
@@ -60,7 +67,10 @@ function rows(scope: HTMLElement) {
 }
 
 describe("compare page", () => {
-  beforeEach(() => useClient(createFixtureTransport(() => NOW)));
+  beforeEach(() => {
+    push.mockClear();
+    useClient(createFixtureTransport(() => NOW));
+  });
 
   it("offers only comparable measurements and suggests a first pair", async () => {
     await renderCompare({});
@@ -188,6 +198,69 @@ describe("compare page", () => {
     );
     expect(screen.queryByRole("region", { name: "History" })).toBeNull();
     expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("restores a historical comparison and carries presentation changes into period navigation", async () => {
+    const from = "2026-11-16T00:00:00.000Z";
+    const to = "2026-11-17T00:00:00.000Z";
+    await renderCompare({
+      a: "ea-colwick-level",
+      b: "ea-stone-rainfall",
+      from,
+      to,
+      rain: "hourly",
+      ob: "-60",
+    });
+    const historyRegion = within(screen.getByRole("region", { name: "History" }));
+    const view = historyRegion.getByRole("combobox", { name: "Rainfall view" });
+    expect(view).toHaveValue("hourly");
+    expect(historyRegion.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
+      /Stone rainfall \(−1 h\)/,
+    );
+    const user = userEvent.setup();
+    await user.selectOptions(view, "native");
+    const previous = historyRegion.getByRole<HTMLAnchorElement>("link", {
+      name: "Previous period",
+    });
+    expect(Object.fromEntries(new URL(previous.href).searchParams)).toMatchObject({
+      from: "2026-11-15T00:00:00.000Z",
+      to: from,
+      rain: "native",
+      ob: "-60",
+    });
+    const latest = historyRegion.getByRole<HTMLAnchorElement>("link", { name: "Return to latest" });
+    expect(new URL(latest.href).searchParams.has("from")).toBe(false);
+
+    await user.click(historyRegion.getByText("Choose dates"));
+    fireEvent.change(historyRegion.getByLabelText("Start date (UTC)"), {
+      target: { value: "2026-11-10" },
+    });
+    await user.click(historyRegion.getByRole("button", { name: "Show dates" }));
+    expect(push).toHaveBeenCalledWith(expect.stringContaining("rain=native&ob=-60"), {
+      scroll: false,
+    });
+    expect(
+      Object.fromEntries(new URL(push.mock.calls[0][0], location.origin).searchParams),
+    ).toMatchObject({
+      from: "2026-11-10T00:00:00.000Z",
+      to: "2026-11-11T00:00:00.000Z",
+    });
+  });
+
+  it("distinguishes empty historical data from a series with unverified coverage", async () => {
+    useClient(withHistory((body, path) => (path.includes("flow") ? { ...body, data: [] } : body)));
+    await renderCompare({
+      a: "ea-shardlow-level",
+      b: "ea-shardlow-flow",
+      from: "2026-11-16T00:00:00.000Z",
+      to: "2026-11-17T00:00:00.000Z",
+    });
+    expect(screen.getByText("Shardlow flow: no readings in the displayed window")).toBeVisible();
+    expect(screen.getByRole("group", { name: /^Shared timeline/ })).toBeVisible();
+    await userEvent.click(screen.getByText("Coverage", { selector: "summary" }));
+    expect(
+      screen.getByText("Coverage", { selector: "summary" }).closest("details"),
+    ).toHaveTextContent("This record hasn’t been verified as complete.");
   });
 
   it("draws level and flow on one timeline and preserves the range links", async () => {
