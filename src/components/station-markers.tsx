@@ -50,16 +50,8 @@ export function stationMarkerButton(
       ? `Multiple types (${parameters.map((parameter) => (parameter === "level" || parameter === "flow" || parameter === "rainfall" ? measurementTypes[parameter] : parameter)).join(", ")})`
       : measurementTypes[type];
   button.title = `${name} · ${types} · ${stationAvailability[availability]}${catchment ? " · Inside the modelled catchment" : ""}`;
-  if (label) {
-    button.title += ` · ${label}`;
-    const annotation = document.createElement("span");
-    annotation.className =
-      "absolute top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink shadow-sm";
-    annotation.textContent = label;
-    annotation.setAttribute("aria-hidden", "true");
-    button.append(annotation);
-  }
-  button.setAttribute("aria-label", button.title);
+  button.dataset.stationTitle = button.title;
+  setStationMarkerLabel(button, label);
 
   const symbol = document.createElement("span");
   symbol.className = `size-6 shadow-md ring-1 ring-surface ${markerClasses(type, availability)}`;
@@ -83,6 +75,30 @@ export function stationMarkerButton(
   symbol.append(svg);
   button.append(symbol);
   return button;
+}
+
+export function setStationMarkerLabel(button: HTMLButtonElement, label: string | undefined) {
+  const annotation = button.querySelector<HTMLElement>("[data-marker-label]");
+  const title = label ? `${button.dataset.stationTitle} · ${label}` : button.dataset.stationTitle!;
+  if (button.getAttribute("aria-label") !== title) {
+    button.title = title;
+    button.setAttribute("aria-label", title);
+  }
+  if (!label) {
+    annotation?.remove();
+    return;
+  }
+  if (annotation) {
+    if (annotation.textContent !== label) annotation.textContent = label;
+    return;
+  }
+  const span = document.createElement("span");
+  span.dataset.markerLabel = "";
+  span.className =
+    "absolute top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink shadow-sm";
+  span.textContent = label;
+  span.setAttribute("aria-hidden", "true");
+  button.append(span);
 }
 
 const typeOptions = Object.keys(measurementTypes) as (keyof typeof measurementTypes)[];

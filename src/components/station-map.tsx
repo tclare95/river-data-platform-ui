@@ -22,7 +22,12 @@ import {
   useInventoryMarkers,
   useViewportInventory,
 } from "./inventory-map";
-import { StationMarkerControls, stationMarkerButton } from "./station-markers";
+import {
+  setStationMarkerLabel,
+  StationMarkerControls,
+  stationMarkerButton,
+} from "./station-markers";
+import { conditionsMeasurement, useConditionsMap } from "./conditions-map";
 import { RainfallMapDetails, rainfallMarkerLabel, useRainfallMap } from "./rainfall-map";
 import {
   isRainfall,
@@ -216,6 +221,7 @@ export function StationMap({
   const [showStations, setShowStations] = useState(initialContext.showStations ?? true);
   const [rainfallPeriod, setRainfallPeriod] = useState<RainfallMapPeriod | "">("");
   const rainfallEnabled = rainfallPeriod !== "";
+  const [showConditions, setShowConditions] = useState(false);
   const [tracePending, setTracePending] = useState(false);
   const [direction, setDirection] = useState<RiverDirection>(initialTrace?.direction ?? "upstream");
   const [trace, setTrace] = useState<Trace | undefined>(() =>
@@ -634,6 +640,7 @@ export function StationMap({
       return {
         ...station,
         rainfallIds: rain.rainfallIds,
+        condition: conditionsMeasurement(published, filters.type),
         marker: rainfallEnabled
           ? rain.rainfallMarker
           : classifyStation(published, station.measures),
@@ -646,7 +653,7 @@ export function StationMap({
       ]),
     );
     return { inventoryWithMarkers, markersByStation };
-  }, [inventoryStations, publishedMeasurements, rainfallEnabled]);
+  }, [inventoryStations, publishedMeasurements, rainfallEnabled, filters.type]);
   const inventorySelectionRain = useMemo(
     () => inventorySelected && inventoryRainfall(inventorySelected, publishedMeasurements),
     [inventorySelected, publishedMeasurements],
@@ -694,6 +701,13 @@ export function StationMap({
           ...inventorySelected,
           marker,
           rainfallIds: inventorySelectionRain?.rainfallIds ?? [],
+          condition: conditionsMeasurement(
+            inventorySelected.measures.flatMap(({ measurementId }) => {
+              const measurement = measurementId && publishedMeasurements.get(measurementId);
+              return measurement ? [measurement] : [];
+            }),
+            filters.type,
+          ),
         });
     }
     return markers;
@@ -704,6 +718,7 @@ export function StationMap({
     inventoryKey,
     inventorySelected,
     inventorySelectionRain,
+    publishedMeasurements,
     filters,
     showStations,
     rainfallEnabled,
@@ -739,7 +754,16 @@ export function StationMap({
                 (showStations &&
                   (stationId === selectedId || filteredStationIds.has(stationId)))) &&
               matchesStation(marker, filters));
-        return shown ? [{ ...station, marker, rainfallIds }] : [];
+        return shown
+          ? [
+              {
+                ...station,
+                marker,
+                rainfallIds,
+                condition: conditionsMeasurement(measurements, filters.type),
+              },
+            ]
+          : [];
       }),
     [
       mappedStations,
@@ -784,6 +808,22 @@ export function StationMap({
     detailsId,
     inventoryKey,
     rainfallEnabled ? inventoryRainfallLabel : undefined,
+  );
+  const conditionsGauges = useMemo(
+    () => [
+      ...visibleMappedStations.flatMap(({ condition, position, stationId }) =>
+        condition ? [{ measurement: condition, position, selected: stationId === selectedId }] : [],
+      ),
+      ...inventoryMarkers.flatMap(({ condition, position, key }) =>
+        condition ? [{ measurement: condition, position, selected: key === inventoryKey }] : [],
+      ),
+    ],
+    [visibleMappedStations, inventoryMarkers, selectedId, inventoryKey],
+  );
+  const conditions = useConditionsMap(
+    unavailable ? undefined : map,
+    showConditions,
+    conditionsGauges,
   );
   useEffect(() => {
     if (!map || unavailable) return;
@@ -888,7 +928,7 @@ export function StationMap({
     if (!renderer || unavailable) return;
     const { map, library } = renderer;
     const markers = visibleMappedStations.map(
-      ({ stationId, name, position, match, marker, rainfallIds }) => {
+      ({ stationId, name, position, match, marker, rainfallIds, condition }) => {
         const point: [number, number] = [position.longitude, position.latitude];
         const button = stationMarkerButton(
           name,
@@ -897,6 +937,7 @@ export function StationMap({
           stationId === selectedId,
           rainfallEnabled ? rainfallMarkerLabel(rainfallIds, rainfall) : undefined,
         );
+        if (condition && !rainfallEnabled) button.dataset.conditionId = condition.measurementId;
         button.setAttribute("aria-controls", detailsId);
         button.onclick = (event) => {
           event.stopPropagation();
@@ -925,6 +966,19 @@ export function StationMap({
     rainfallEnabled,
     rainfall,
   ]);
+
+  // Update annotations in place so an arriving read cannot replace a focused station button.
+  useEffect(() => {
+    for (const button of container.current?.querySelectorAll<HTMLButtonElement>(
+      showConditions ? "[data-condition-id]" : "[data-condition-visible]",
+    ) ?? []) {
+      const label = conditions?.labels.get(button.dataset.conditionId!);
+      if (label || button.hasAttribute("data-condition-visible")) {
+        setStationMarkerLabel(button, label);
+        button.toggleAttribute("data-condition-visible", Boolean(label));
+      }
+    }
+  });
 
   const activeStation = inventorySelected ?? selected;
   const awaitingInventory =
@@ -1195,9 +1249,11 @@ export function StationMap({
                 <select
                   className="min-h-11 rounded-md border border-line-input bg-surface px-2"
                   value={rainfallPeriod}
-                  onChange={(event) =>
-                    setRainfallPeriod(event.target.value as RainfallMapPeriod | "")
-                  }
+                  onChange={(event) => {
+                    const period = event.target.value as RainfallMapPeriod | "";
+                    if (period) setShowConditions(false);
+                    setRainfallPeriod(period);
+                  }}
                 >
                   <option value="">Off</option>
                   {Object.entries(RAINFALL_MAP_PERIODS).map(([value, { label }]) => (
@@ -1207,6 +1263,23 @@ export function StationMap({
                   ))}
                 </select>
               </label>
+              <Button
+                aria-pressed={showConditions}
+                className="aria-pressed:border-accent aria-pressed:bg-accent-soft"
+                onClick={() => {
+                  if (!showConditions) setRainfallPeriod("");
+                  setShowConditions(!showConditions);
+                }}
+              >
+                River conditions
+              </Button>
+              {showConditions ? (
+                <p className="text-ink-muted">
+                  {conditions?.zoomedOut
+                    ? "Zoom in to see recent river conditions."
+                    : "Recent trends at up to four nearby published gauges."}
+                </p>
+              ) : null}
               {rainfallEnabled && rainfall.limited ? (
                 <p role="status">
                   Showing up to four rainfall totals. Select a gauge or zoom in to see more.

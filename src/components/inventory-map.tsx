@@ -8,6 +8,7 @@ import { inventoryViewport, type InventoryArea, type InventoryStation } from "@/
 import { MAX_MAP_ZOOM } from "@/lib/map-context";
 import { markerButtonClasses, stationMarkerButton } from "./station-markers";
 import { stationAvailability, type StationMarker } from "@/lib/station-markers";
+import type { PublicMeasurement } from "@/lib/rdp/public";
 
 export const INVENTORY_DEBOUNCE_MS = 400;
 
@@ -93,6 +94,7 @@ export function useViewportInventory(
 export type InventoryMapStation = InventoryStation & {
   marker: StationMarker;
   rainfallIds: readonly string[];
+  condition?: PublicMeasurement;
 };
 
 export function useInventoryMarkers(
@@ -131,6 +133,9 @@ export function useInventoryMarkers(
           station.key === selectedKey,
           rainfallLabel?.(station),
         );
+        if (station.condition && !rainfallLabel) {
+          button.dataset.conditionId = station.condition.measurementId;
+        }
         button.setAttribute("aria-controls", detailsId);
         button.onclick = (event) => {
           event.stopPropagation();
