@@ -39,6 +39,7 @@ import { inventoryViewport, type InventoryStation } from "@/lib/inventory";
 import { classifyStation, matchesStation, type StationFilters } from "@/lib/station-markers";
 import type { OverviewItem } from "@/lib/overview";
 import { StationSelection } from "./station-selection";
+import { MapStationSearch, type SearchTarget } from "./map-station-search";
 import {
   drawRiverTrace,
   traceCatchment,
@@ -269,6 +270,20 @@ export function StationMap({
       showStationPanel(inventoryKey === station.key);
       setCollapsed(false);
       setInventorySelection({ key: station.key, station });
+    },
+    [cancelTrace, inventoryKey, selectedId, showStationPanel],
+  );
+
+  const selectPublished = useCallback(
+    (stationId: string) => {
+      showStationPanel(selectedId === stationId);
+      if (inventoryKey || selectedId !== stationId) {
+        pushMapChange.current = true;
+      }
+      cancelTrace();
+      setInventorySelection(undefined);
+      setCollapsed(false);
+      select(stationId);
     },
     [cancelTrace, inventoryKey, selectedId, showStationPanel],
   );
@@ -545,6 +560,14 @@ export function StationMap({
     document.getElementById(`${panelId}-${activePanel}`)?.focus({ preventScroll: true });
   }
   const map = renderer?.map;
+  const [searchCenter, setSearchCenter] = useState<TracePoint>();
+
+  function selectSearchResult(target: SearchTarget) {
+    if (target.published) selectPublished(target.published.stationId);
+    else selectInventory(target.inventory);
+    const { longitude, latitude } = (target.published ?? target.inventory).position;
+    setSearchCenter([longitude, latitude]);
+  }
   const refreshSelectedInventory = useCallback((stations: InventoryStation[]) => {
     setInventorySelection((current) => {
       const station = current && stations.find(({ key }) => key === current.key);
@@ -901,6 +924,13 @@ export function StationMap({
     hiddenRoutes,
     writeMap,
   ]);
+  // Move after recording the selection so moveend updates the new history entry.
+  useEffect(() => {
+    if (map && searchCenter) {
+      map.jumpTo({ center: searchCenter, zoom: Math.max(map.getZoom(), LOCATION_ZOOM) });
+    }
+  }, [map, searchCenter]);
+
   const visibleUpstream = trace?.hiddenRoutes?.upstream ? null : upstream;
   const visibleDownstream = trace?.hiddenRoutes?.downstream ? null : downstream;
   useEffect(() => {
@@ -941,28 +971,19 @@ export function StationMap({
         button.setAttribute("aria-controls", detailsId);
         button.onclick = (event) => {
           event.stopPropagation();
-          showStationPanel(selectedId === stationId);
-          if (inventoryKey || selectedId !== stationId) {
-            pushMapChange.current = true;
-          }
-          cancelTrace();
-          setInventorySelection(undefined);
-          setCollapsed(false);
-          select(stationId);
+          selectPublished(stationId);
         };
         return new library.Marker({ element: button }).setLngLat(point).addTo(map);
       },
     );
     return () => markers.forEach((marker) => marker.remove());
   }, [
-    cancelTrace,
     detailsId,
     renderer,
     visibleMappedStations,
     unavailable,
     selectedId,
-    showStationPanel,
-    inventoryKey,
+    selectPublished,
     rainfallEnabled,
     rainfall,
   ]);
@@ -1059,8 +1080,16 @@ export function StationMap({
       <div
         role="group"
         aria-label="Map tools"
-        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line p-1.5 [@media(scripting:none)]:hidden"
+        className="relative flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line p-1.5 [@media(scripting:none)]:hidden"
       >
+        {map && !unavailable && (
+          <MapStationSearch
+            published={mappedStations}
+            inventory={inventoryStations}
+            truncated={inventory.view.status === "ready" && inventory.view.data.truncated}
+            onSelect={selectSearchResult}
+          />
+        )}
         {!unavailable && (
           <Button
             id={traceButtonId}

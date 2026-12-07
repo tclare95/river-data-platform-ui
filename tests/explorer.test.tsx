@@ -21,6 +21,7 @@ const mapMock = vi.hoisted(() => ({
   zoom: 8.5,
   project: vi.fn(([lng, lat]: [number, number]) => ({ x: lng * 1000, y: lat * 1000 })),
   easeTo: vi.fn(),
+  jumpTo: vi.fn(),
   create: vi.fn(),
   fitBounds: vi.fn(),
   setLngLat: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock("maplibre-gl", () => ({
     });
     project = mapMock.project;
     easeTo = mapMock.easeTo;
+    jumpTo = mapMock.jumpTo;
     addLayer = mapMock.addLayer;
     addSource = mapMock.addSource;
     getSource = () =>
@@ -225,6 +227,7 @@ describe("measurement explorer", () => {
     mapMock.bounds = [-8.7, 49.8, 2.1, 60.9];
     mapMock.zoom = 8.5;
     mapMock.easeTo.mockClear();
+    mapMock.jumpTo.mockClear();
     mapMock.events = new EventTarget();
     mapMock.create.mockClear();
     mapMock.fitBounds.mockClear();
@@ -1035,6 +1038,105 @@ describe("measurement explorer", () => {
     render(<MeasurementExplorer items={[]} initialQuery={{ q: "", type: null }} />);
     await readyTrace();
     expect(mapMock.create).toHaveBeenCalledWith(expect.objectContaining(camera));
+  });
+
+  it("finds a published gauge by name, river or provider reference without changing layers or comparison", async () => {
+    addPublishedPositions();
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/?q=stone&stations=hide&a=ea-shardlow-level");
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "stone", type: null }} />);
+    await readyTrace();
+
+    const find = screen.getByRole("button", { name: "Find gauge" });
+    find.focus();
+    await user.keyboard("{Enter}");
+    const search = within(screen.getByRole("search", { name: "Map gauge search" }));
+    const query = search.getByRole("searchbox");
+    expect(query).toHaveFocus();
+    for (const term of ["Shardlow", "river trent", "4007"]) {
+      await user.clear(query);
+      await user.type(query, term);
+      expect(search.getByRole("button", { name: /Shardlow.*River Trent.*4007/ })).toBeVisible();
+    }
+    await user.keyboard("{ArrowDown}");
+    expect(search.getByRole("button", { name: /Shardlow/ })).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("heading", { name: "Shardlow" })).toHaveFocus();
+    expect(mapMock.jumpTo).toHaveBeenCalledExactlyOnceWith({
+      center: [-1.335368, 52.865431],
+      zoom: 12,
+    });
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({
+      station: "ea-shardlow",
+      stations: "hide",
+      a: "ea-shardlow-level",
+      q: "stone",
+    });
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([url]) => String(url))
+        .join(" "),
+    ).not.toContain("/api/river/trace");
+    openPanel("Stations");
+    expect(stationList().getByRole("searchbox", { name: "Search" })).toHaveValue("stone");
+    expect(stationList().getByRole("link", { name: "Stone Rainfall" })).toBeVisible();
+  });
+
+  it("distinguishes duplicate names and finds a provider reference only in the current area", async () => {
+    addPublishedPositions();
+    const user = userEvent.setup();
+    mapMock.bounds = [-1.6, 52.6, -1.0, 53.0];
+    const discoverable = {
+      ...providerStation("Shardlow", -1.55),
+      key: "environment-agency:E2900-southern",
+      stationReference: "E2900",
+      watercourse: "River Derwent",
+    };
+    const linked = {
+      ...providerStation("Shardlow inventory", -1.335368, true),
+      key: "environment-agency:4007",
+      stationReference: "4007",
+      watercourse: "River Trent",
+    };
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const path = new URL(String(url), location.origin);
+      if (path.pathname === "/api/discovery/area") {
+        return inventoryResponse(
+          path.searchParams.get("bbox")?.startsWith("-1.6") ? [discoverable, linked] : [],
+        );
+      }
+      return historyResponse(url);
+    });
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    await user.click(await screen.findByRole("button", { name: "Find gauge" }));
+    const search = within(screen.getByRole("search", { name: "Map gauge search" }));
+    const input = search.getByRole("searchbox");
+    await user.type(input, "shardlow");
+    expect(
+      await search.findByRole("button", { name: /Shardlow.*River Derwent.*E2900/ }),
+    ).toBeVisible();
+    expect(search.getAllByRole("button", { name: /Shardlow/ })).toHaveLength(2);
+    expect(search.getByRole("button", { name: /Shardlow.*River Trent.*4007/ })).toBeVisible();
+    await user.clear(input);
+    await user.type(input, "E2900");
+    await user.keyboard("{Enter}");
+
+    const details = within(screen.getByRole("region", { name: "Shardlow" }));
+    expect(details.getByText("River Derwent")).toBeVisible();
+    expect(details.getByText("No data published by RDP")).toBeVisible();
+    expect(mapMock.jumpTo).toHaveBeenCalledWith({ center: [-1.55, 52.81], zoom: 12 });
+    expect(new URLSearchParams(location.search).get("inventory")).toBe(discoverable.key);
+
+    moveArea([-2.1, 52.6, -1.7, 53.0]);
+    const find = screen.getByRole("button", { name: "Find gauge" });
+    await user.click(find);
+    await user.type(search.getByRole("searchbox"), "E2900");
+    expect(search.getByRole("status")).toHaveTextContent(/no matching gauges/i);
+    await user.keyboard("{Escape}");
+    expect(find).toHaveFocus();
+    expect(screen.queryByRole("search", { name: "Map gauge search" })).not.toBeInTheDocument();
   });
 
   it("opens a verified station even when the initial list filter excludes it", async () => {
