@@ -363,6 +363,156 @@ describe("measurement explorer", () => {
     });
   }
 
+  function conditionsResponse(
+    value: number,
+    freshness: "fresh" | "stale" = "fresh",
+    trend: "Rising" | "Falling" | "Broadly stable" = "Rising",
+  ) {
+    return Response.json({
+      latest: {
+        kind: "instantaneous",
+        status: "available",
+        value,
+        freshness,
+        observedAt: new Date().toISOString(),
+      },
+      summary: { status: "available", recent: { trend } },
+    });
+  }
+
+  it("adds conditions without replacing the focused marker and uses flow when filtered", async () => {
+    const shardlow = items.find(
+      ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+    )!;
+    const measurements = [
+      shardlow,
+      {
+        ...shardlow,
+        measurement: {
+          ...shardlow.measurement,
+          measurementId: "test-flow",
+          parameter: "flow",
+          unit: "m³/s",
+        },
+      },
+    ];
+    const read = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+      if (String(url).includes("test-flow")) return conditionsResponse(7, "fresh", "Falling");
+      return conditionsResponse(1.3);
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async (url, init) =>
+          String(url).startsWith("/api/discovery/area")
+            ? inventoryResponse([
+                providerStation("Test inventory", -1.3, true),
+                providerStation("Rain Lane", -1.05),
+              ])
+            : read(url, init),
+        ),
+    );
+    render(<MeasurementExplorer items={measurements} />);
+    await readyTrace();
+    openPanel("Layers");
+    const toggle = screen.getByRole("button", { name: "River conditions" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Zoom in to see recent river conditions.")).toBeVisible();
+    expect(read).not.toHaveBeenCalled();
+
+    mapMock.zoom = 12;
+    moveArea([-1.5, 52.5, -1, 53]);
+    const map = within(screen.getByRole("region", { name: "River map" }));
+    const marker = await map.findByRole("button", { name: /^Test inventory · Multiple types/ });
+    marker.focus();
+    expect(await map.findByRole("button", { name: /Test inventory.*1.3 .*↑ Rising/ })).toBe(marker);
+    expect(marker).toHaveFocus();
+    expect(
+      map.getByRole("button", { name: "Rain Lane · Rainfall · Discoverable only" }),
+    ).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Map measurement type" }), {
+      target: { value: "flow" },
+    });
+    expect(
+      await map.findByRole("button", { name: /Test inventory.*7 m³\/s · ↓ Falling/ }),
+    ).toBeVisible();
+    fireEvent.change(screen.getByRole("combobox", { name: "Map measurement type" }), {
+      target: { value: "" },
+    });
+    expect(await map.findByRole("button", { name: /Test inventory.*↑ Rising/ })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(2);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Rainfall accumulation" }), {
+      target: { value: "24h" },
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(map.queryByRole("button", { name: /↑ Rising|↓ Falling/ })).not.toBeInTheDocument();
+  });
+
+  it("limits nearby summary reads, distinguishes unavailable and stale, and cancels on pan", async () => {
+    const level = items.find(
+      ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+    )!;
+    const gauges = [-1.3, -1.1, -0.9, -0.7, -0.5, -2.25].map((longitude, index): OverviewItem => ({
+      ...level,
+      measurement: {
+        ...level.measurement,
+        name: `Gauge ${index}`,
+        measurementId: `gauge-${index}`,
+        stationId: `gauge-${index}`,
+        position: { latitude: 52.8, longitude, precisionMetres: 10 },
+      },
+    }));
+    const pending: {
+      id: string;
+      signal?: AbortSignal | null;
+      finish: (response: Response) => void;
+    }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+        if (String(url).startsWith("/api/discovery/area")) return inventoryResponse([]);
+        return new Promise<Response>((finish) =>
+          pending.push({ id: String(url).split("/").at(-2)!, signal: init?.signal, finish }),
+        );
+      }),
+    );
+    render(<MeasurementExplorer items={gauges} />);
+    await readyTrace();
+    mapMock.zoom = 12;
+    moveArea([-1.5, 52.5, -0.4, 53]);
+    openPanel("Layers");
+    fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+    await waitFor(() => expect(pending.map(({ id }) => id)).toEqual(["gauge-0", "gauge-1"]));
+    await act(async () => {
+      pending[0].finish(conditionsResponse(0, "stale"));
+      pending[1].finish(new Response(null, { status: 503 }));
+    });
+    expect(pending.map(({ id }) => id)).toEqual(["gauge-0", "gauge-1", "gauge-2", "gauge-3"]);
+    const map = within(screen.getByRole("region", { name: "River map" }));
+    expect(map.getByRole("button", { name: /Gauge 0.*0 .*Stale/ })).toBeVisible();
+    expect(map.getByRole("button", { name: /Gauge 1.*Reading unavailable/ })).toBeVisible();
+
+    moveArea([-2.5, 52.5, -2, 53]);
+    expect(pending[2].signal?.aborted).toBe(true);
+    expect(pending[3].signal?.aborted).toBe(true);
+    expect(
+      map.queryByRole("button", { name: /Stale|Reading unavailable/ }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(pending[4]?.id).toBe("gauge-5"));
+    await act(async () => {
+      pending[2].finish(conditionsResponse(99));
+      pending[3].finish(conditionsResponse(88));
+      pending[4].finish(conditionsResponse(1.1, "fresh", "Broadly stable"));
+    });
+    expect(map.getByRole("button", { name: /Gauge 5.*→ Stable/ })).toBeVisible();
+    expect(map.queryByRole("button", { name: /↑ Rising/ })).not.toBeInTheDocument();
+  });
+
   it("labels a published gauge joined through inventory and keeps discoverable gauges distinct", async () => {
     const stone = providerStation("Stone inventory", -1.3);
     stone.measures = [
