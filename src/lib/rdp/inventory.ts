@@ -127,9 +127,11 @@ export function parseInventoryPage(body: unknown, bounds: InventoryBounds) {
       measures.set(JSON.stringify(item), item);
     }
     const watercourse = record(row.watercourse);
+    const stationReference = text(row.stationReference) ?? undefined;
     stations.push({
       key,
-      name: text(row.label) ?? text(row.stationReference) ?? "Unnamed station",
+      stationReference,
+      name: text(row.label) ?? stationReference ?? "Unnamed station",
       watercourse:
         watercourse.status === "provider_stated"
           ? (text(watercourse.name) ?? undefined)
