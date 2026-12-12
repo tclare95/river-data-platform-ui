@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-sts": "3.1156.0",
+    "@clerk/nextjs": "7.15.0",
     "@smithy/hash-node": "4.5.2",
     "@smithy/signature-v4": "5.7.4",
     "@vercel/oidc": "4.0.9",

@@ -1,3 +1,4 @@
+import { AccountNav } from "./community";
 import Link from "next/link";
 import { Container } from "./container";
 import { NavLink } from "./nav-link";
@@ -26,12 +27,13 @@ export function SiteHeader() {
           <span className="text-sm whitespace-nowrap sm:text-base">River Data Platform</span>
         </Link>
         <nav aria-label="Main">
-          <ul className="flex items-center gap-1">
+          <ul className="flex flex-wrap items-center gap-1">
             {navigation.map((item) => (
               <li key={item.href}>
                 <NavLink href={item.href}>{item.label}</NavLink>
               </li>
             ))}
+            <AccountNav />
           </ul>
         </nav>
       </Container>

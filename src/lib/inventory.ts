@@ -43,6 +43,7 @@ export type InventoryStation = {
   watercourse?: string;
   position: { longitude: number; latitude: number; precisionMetres: number };
   measures: {
+    requestKey?: string;
     parameter: string | null;
     qualifier: string | null;
     measurementId: string | null;

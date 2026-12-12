@@ -231,6 +231,16 @@ Explorer checks comparison IDs against its public catalogue and the existing axi
 
 Native browser history records deliberate selections, map filters and applied chart changes. Search typing and completed map moves update the current entry. The current camera is recorded before the first map selection so history and sharing restore the same view. Back and Forward restore state from the URL without a server navigation. Returning to a trace entry reopens its catchment panel when the point changes.
 
+## Accounts and community requests
+
+The pilot requires live mode and all four account settings in `.env.example`. Without them the Explorer renders without account controls. Use distinct Clerk instances, service secrets and endpoints per stage. Configure Clerk email verification and the allowed application origins. Only the publishable key is browser-visible. Configure the keys at build and runtime.
+
+Clerk proxy middleware leaves public paths open. Server actions authenticate the session, reject impersonation and obtain primary email verification from Clerk for requests and approvals. The server sends only its own identity headers and a fixed action and key to the private community endpoint. Never route these calls through the SigV4 read adapter or the measurement operator API. The community service determines operator permissions, quotas and eligibility. Responses are private and uncached.
+
+The area adapter exposes a lowercase SHA-256 hex key over UTF-8 `providerId:providerMeasureId` for supported unpublished measurements in fresh EA inventory at unique stations without reported issues. The key identifies the target and grants no permissions. The service resolves it again before admission. The account page links published IDs through the existing measurement detail route. Refresh to see new decisions.
+
+Configure the backend first using [the RDP community guide](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md). A full sign-in smoke test needs a Clerk development instance, the matching community stage and populated inventory. The local fixture data mode intentionally avoids those dependencies.
+
 ## Deployment configuration
 
 Each step is a separately approved operator action ([RDP PRODUCTION-READ-API.md#rdp-ui-caller](https://github.com/tclare95/river-data-platform/blob/main/docs/PRODUCTION-READ-API.md#rdp-ui-caller)):
