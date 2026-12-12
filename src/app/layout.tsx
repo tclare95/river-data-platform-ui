@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Accounts } from "@/components/community";
-import { accountsEnabled } from "@/lib/community";
+import { accountsEnabled } from "@/lib/accounts-enabled";
 import "./globals.css";
 
 export const metadata: Metadata = {

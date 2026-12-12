@@ -1,6 +1,6 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
-import { accountsEnabled } from "@/lib/community";
+import { accountsEnabled } from "@/lib/accounts-enabled";
 
 export default accountsEnabled() ? clerkMiddleware() : () => NextResponse.next();
 
