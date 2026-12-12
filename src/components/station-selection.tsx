@@ -1,3 +1,4 @@
+import { MeasurementAction } from "./community";
 import Link from "next/link";
 import { useId, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/button";
@@ -14,6 +15,7 @@ type StationMeasure = {
   measurement?: PublicMeasurement;
   latest?: PublicLatest | null;
   availability?: string;
+  requestKey?: string;
 };
 
 export function StationSelection({
@@ -82,32 +84,42 @@ export function StationSelection({
         {summary && <div className="border-b border-line px-3 py-2">{summary}</div>}
         {measures.length ? (
           <ul className="divide-y divide-line">
-            {measures.map(({ key, label, measurementId, measurement, latest, availability }) => (
-              <li key={key} className="space-y-1 px-3 py-2">
-                {measurementId ? (
-                  <Link
-                    className="link font-semibold"
-                    href={measurementPath(measurementId)}
-                    prefetch={false}
-                  >
-                    {label}
-                  </Link>
-                ) : (
-                  <p className="font-semibold">{label}</p>
-                )}
-                {measurement ? (
-                  <>
-                    <p>
-                      <LatestLine measurement={measurement} latest={latest ?? null} showFreshness />
-                    </p>
-                    {comparisonAction(measurement)}
-                    <ObservationSummaryDisclosure measurement={measurement} />
-                  </>
-                ) : (
-                  <p className="text-ink-muted">{availability}</p>
-                )}
-              </li>
-            ))}
+            {measures.map(
+              ({ key, label, measurementId, measurement, latest, availability, requestKey }) => (
+                <li key={key} className="space-y-1 px-3 py-2">
+                  {measurementId ? (
+                    <Link
+                      className="link font-semibold"
+                      href={measurementPath(measurementId)}
+                      prefetch={false}
+                    >
+                      {label}
+                    </Link>
+                  ) : (
+                    <p className="font-semibold">{label}</p>
+                  )}
+                  {measurement ? (
+                    <>
+                      <p>
+                        <LatestLine
+                          measurement={measurement}
+                          latest={latest ?? null}
+                          showFreshness
+                        />
+                      </p>
+                      <MeasurementAction action="follow" target={measurement.measurementId} />{" "}
+                      {comparisonAction(measurement)}
+                      <ObservationSummaryDisclosure measurement={measurement} />
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-ink-muted">{availability}</p>
+                      {requestKey && <MeasurementAction action="request" target={requestKey} />}
+                    </>
+                  )}
+                </li>
+              ),
+            )}
           </ul>
         ) : (
           <p className="px-3 py-2 text-ink-muted">

@@ -1,3 +1,4 @@
+import { MeasurementAction } from "@/components/community";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -277,6 +278,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
       {back}
       <div className="mt-4">
         <PageHeader title={`${measurement.name} ${type.toLowerCase()}`} description={summary} />
+        <MeasurementAction action="follow" target={measurement.measurementId} />
       </div>
       {mode === "fixture" ? <FixtureNote className="mt-4" /> : null}
 

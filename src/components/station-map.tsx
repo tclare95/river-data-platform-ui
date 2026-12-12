@@ -1001,20 +1001,23 @@ export function StationMap({
     [items],
   );
   const measures = inventorySelected
-    ? inventorySelected.measures.map(({ measurementId, parameter, qualifier, status }) => ({
-        key: JSON.stringify([measurementId, parameter, qualifier, status]),
-        label: [parameter ? parameterLabel(parameter) : "Measurement type unknown", qualifier]
-          .filter(Boolean)
-          .join(" · "),
-        measurementId: measurementId ?? undefined,
-        measurement: measurementId ? publishedMeasurements.get(measurementId) : undefined,
-        latest: measurementId ? latestById.get(measurementId) : undefined,
-        availability: {
-          published: "Published measurement unavailable",
-          not_published: "No data published by RDP",
-          unknown: "RDP availability unknown",
-        }[status],
-      }))
+    ? inventorySelected.measures.map(
+        ({ measurementId, parameter, qualifier, status, requestKey }) => ({
+          requestKey,
+          key: requestKey ?? JSON.stringify([measurementId, parameter, qualifier, status]),
+          label: [parameter ? parameterLabel(parameter) : "Measurement type unknown", qualifier]
+            .filter(Boolean)
+            .join(" · "),
+          measurementId: measurementId ?? undefined,
+          measurement: measurementId ? publishedMeasurements.get(measurementId) : undefined,
+          latest: measurementId ? latestById.get(measurementId) : undefined,
+          availability: {
+            published: "Published measurement unavailable",
+            not_published: "No data published by RDP",
+            unknown: "RDP availability unknown",
+          }[status],
+        }),
+      )
     : (selected?.measurements ?? []).map((measurement) => ({
         key: measurement.measurementId,
         measurementId: measurement.measurementId,
