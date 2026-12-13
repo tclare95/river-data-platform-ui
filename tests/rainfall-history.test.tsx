@@ -97,3 +97,39 @@ it("uses physical bounds for bars and only the label for unverified timing", asy
       .closest("tr"),
   ).toHaveTextContent("00:30");
 });
+
+it("plots the complete Stone backfill across the midnight period-end boundary", async () => {
+  // Environment Agency OGL v3.0. Projection of RDP HistoricalRainfallTests, 4 September 2026 UTC.
+  const depths = [
+    1.8, 1.2, 1.2, 1.0, 0.8, 0.4, 1.0, 0.2, 1.0, 2.8, 0.8, 2.0, 0.2, 0.0, 0.4, 0.2, 0.4, 0.4, 0.6,
+    0.6, 0.2, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0,
+  ];
+  const start = Date.parse("2026-09-04T00:00:00Z");
+  const at = (slot: number) => new Date(start + slot * 900000).toISOString();
+  const day: History = {
+    ...history,
+    from: at(0),
+    to: at(96),
+    intervals: depths.map((totalMm, i) => ({
+      ...interval,
+      revision: 1,
+      label: at(i + 1),
+      periodStart: at(i),
+      periodEnd: at(i + 1),
+      totalMm,
+      quality: '{"quality":"Unchecked","completeness":"Complete"}',
+    })),
+  };
+  render(<RainfallHistory history={day} span="24 hours" />);
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "Rainfall view" }),
+    "cumulative",
+  );
+  const chart = screen.getByRole("img", { name: /total since chart start/i });
+  expect(within(chart).getByText(/17\.8 mm · 96\/96 verified intervals/)).toBeInTheDocument();
+  expect(chart).not.toHaveTextContent("17.8000000");
+});

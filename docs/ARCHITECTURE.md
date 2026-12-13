@@ -274,3 +274,5 @@ sites provide context only. The platform owns all spatial and temporal eligibili
 When tracing a selected level station, the catchment panel reads the existing seven-day history
 endpoint at the same exclusive UTC hour and reuses the gap-aware chart. Changing the selection
 cancels the chart read. Forecast services are independent.
+
+Historical EA rainfall retains the provider quality and completeness flags. The readings table displays recognised complete intervals as Good or Unchecked. Accumulation uses the existing period bounds and eligibility from RDP.

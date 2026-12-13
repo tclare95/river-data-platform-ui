@@ -98,7 +98,15 @@ describe("query parameters", () => {
 });
 
 describe("qualityLabel", () => {
-  it("shows plain or JSON-quoted words and hides structured or odd values", async () => {
+  it("shows complete historical rainfall separately from the quality verdict", async () => {
+    const { qualityLabel } = await import("@/lib/labels");
+    expect(qualityLabel('{"quality":"Unchecked","completeness":"Complete"}')).toBe(
+      "Unchecked · complete interval",
+    );
+    expect(qualityLabel('{"quality":"Good","completeness":"Incomplete"}')).toBeNull();
+  });
+
+  it("shows plain or JSON-quoted words and hides unrecognised values", async () => {
     const { qualityLabel } = await import("@/lib/labels");
     expect(qualityLabel('"Good"')).toBe("Good");
     expect(qualityLabel("Suspect")).toBe("Suspect");
