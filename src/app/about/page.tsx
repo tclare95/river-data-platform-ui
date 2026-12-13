@@ -80,9 +80,20 @@ export default function AboutPage() {
         <section>
           <h2 id="rainfall">Rainfall totals</h2>
           <p>
-            Totals add valid rainfall depths in millimetres for one gauge. Counts show how many
-            expected intervals contributed. A partial total includes only the readings available. If
-            none qualify, the total is unavailable. A recorded zero means no rain.
+            The catchment panel shows a gauge total only when every expected reading is usable. Each
+            reading covers 15 minutes. Where timing is uncertain, totals follow the source
+            timestamps.
+          </p>
+          <p>
+            The catchment estimate assigns each grid cell to its nearest gauge inside the boundary
+            (the Thiessen method). At least three gauges must each represent 5% or more of the area.
+            Sparse coverage, stale readings, gaps or uncertain timing can prevent an estimate. Local
+            storms and elevation differences can still affect accuracy.
+          </p>
+          <p>
+            Gauge charts add valid rainfall depths in millimetres. Counts show how many expected
+            intervals contributed. A partial total includes only the readings available. If none
+            qualify, the total is unavailable. A recorded zero means no rain.
           </p>
           <p>
             Verified intervals count only when the whole interval fits. Indicative totals use the

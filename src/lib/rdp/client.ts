@@ -344,7 +344,12 @@ export function createRdpClient(options: ClientOptions): RdpClient {
         UPSTREAM_MEASUREMENTS_PATH,
         {
           path: UPSTREAM_MEASUREMENTS_PATH,
-          query: release === undefined ? { lon, lat } : { lon, lat, release },
+          query: {
+            lon,
+            lat,
+            ...(release ? { release } : {}),
+            ...(query.rainfall ? { rainfall: "true" } : {}),
+          },
           timeoutMs: TIMEOUT_MS.history,
           maxResponseBytes: MAX_UPSTREAM_MEASUREMENTS_BYTES,
           signal,

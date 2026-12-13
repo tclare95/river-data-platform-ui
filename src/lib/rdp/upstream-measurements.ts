@@ -13,7 +13,7 @@ import {
   timestamp,
   type Measurement,
 } from "./contract";
-import { publicMeasurements, toPublicMeasurement } from "./public";
+import { PUBLIC_SOURCES, publicMeasurements, toPublicMeasurement } from "./public";
 import {
   parseRiverMatchStatus,
   parseRiverPosition,
@@ -28,7 +28,12 @@ export function isRiverReleaseToken(value: unknown): value is string {
   return typeof value === "string" && value.length === 16 && /^[a-f0-9]+$/.test(value);
 }
 
-export type UpstreamMeasurementQuery = { lon: string; lat: string; release?: string };
+export type UpstreamMeasurementQuery = {
+  lon: string;
+  lat: string;
+  release?: string;
+  rainfall?: boolean;
+};
 
 const outcome = oneOf(["available", "location_not_matched", "catchment_unavailable"]);
 const parameter = oneOf(["level", "flow", "rainfall"]);
@@ -173,8 +178,149 @@ export function parseUpstreamMeasurements(body: unknown, query: UpstreamMeasurem
     status,
     catchment: { id: id(catchment.id), areaKm2, pourPointOffsetM },
     networkCoverage,
+    rainfall: root.rainfall == null ? undefined : parseRainfall(root.rainfall),
     stations,
     meta: { scope, retrievedAt, complete, counts },
+  };
+}
+
+const durations = [6, 12, 24, 48, 72, 168];
+function windows<T>(
+  value: unknown,
+  parse: (row: Record<string, unknown>, hours: number, index: number) => T,
+) {
+  const rows = array(value, 6);
+  if (rows.length !== 6) fail();
+  return rows.map((v, i) => {
+    const row = object(v);
+    if (row.hours !== durations[i]) fail();
+    return parse(row, durations[i], i);
+  });
+}
+
+function parseRainfall(value: unknown) {
+  const row = object(value);
+  const status = oneOf(["available", "too_many"])(row.status);
+  const inv = row.inventory == null ? null : object(row.inventory);
+  const sources = inv
+    ? array(inv.sources, 12).flatMap((v) => {
+        const s = object(v),
+          provider = string(s.providerId);
+        return Object.hasOwn(PUBLIC_SOURCES, provider)
+          ? [
+              {
+                provider,
+                status: oneOf(["fresh", "stale", "expired", "unavailable", "failed", "unknown"])(
+                  s.status,
+                ),
+                attribution: PUBLIC_SOURCES[provider].attribution,
+              },
+            ]
+          : [];
+      })
+    : [];
+  const inventory = inv && {
+    complete: inv.complete === true && sources.length === array(inv.sources, 12).length,
+    uncertain: integer(inv.uncertain),
+    sites: array(inv.sites, 500)
+      .map((v) => {
+        const s = object(v);
+        return { name: string(s.name), provider: string(s.provider) };
+      })
+      .filter((site) =>
+        sources.some(
+          (s) => s.provider === site.provider && (s.status === "fresh" || s.status === "stale"),
+        ),
+      ),
+    sources,
+  };
+  const gauges = array(status === "too_many" ? [] : row.gauges, 50).map((v) => {
+    const g = object(v);
+    return {
+      measurementId: id(g.measurementId),
+      freshness: oneOf(["fresh", "stale", "unknown"])(g.freshness),
+      latestLabel: g.latestLabel == null ? null : timestamp(g.latestLabel),
+      windows: windows(g.windows, (w, hours) => {
+        const expected = hours * 4,
+          eligible = integer(w.eligible),
+          absent = integer(w.absent),
+          ineligible = integer(w.ineligible);
+        if (
+          w.expected !== expected ||
+          Math.min(eligible, absent, ineligible) < 0 ||
+          eligible + absent + ineligible !== expected
+        )
+          fail();
+        const totalMm = w.totalMm == null ? null : nonNegative(w.totalMm);
+        if ((eligible === expected) !== (totalMm !== null)) fail();
+        return {
+          hours,
+          eligible,
+          expected,
+          absent,
+          ineligible,
+          totalMm,
+          convention: oneOf(["period_start", "period_end", "unverified", "mixed"])(w.convention),
+        };
+      }),
+    };
+  });
+  if (new Set(gauges.map((g) => g.measurementId)).size !== gauges.length) fail();
+  const a = row.area == null ? null : object(row.area);
+  const weights = a
+    ? array(a.weights, 50).map((v) => {
+        const w = object(v);
+        return { key: id(w.key), weight: nonNegative(w.weight) };
+      })
+    : [];
+  const area = a && {
+    method: oneOf(["thiessen-grid-v1"])(a.method),
+    cellSizeM: nonNegative(a.cellSizeM),
+    weights,
+    within10: nonNegative(object(a.coverage).fractionWithin10Km),
+    windows: windows(a.windows, (w, hours, i) => {
+      const status = oneOf([
+        "estimated",
+        "sparse",
+        "incomplete_trace",
+        "stale_or_missing",
+        "incomplete",
+        "timing_uncertain",
+      ])(w.status);
+      const estimateMm = status === "estimated" ? nonNegative(w.estimateMm) : null;
+      if (estimateMm !== null) {
+        const contributors = weights.map((w) => gauges.find((g) => g.measurementId === w.key));
+        const convention = contributors[0]?.windows[i].convention;
+        if (
+          (convention !== "period_start" && convention !== "period_end") ||
+          new Set(contributors).size !== weights.length ||
+          weights.some((w) => w.weight <= 0 || w.weight > 0.6) ||
+          nonNegative(object(a.coverage).fractionWithin10Km) < 0.9 ||
+          nonNegative(object(a.coverage).meanDistanceKm) > 5 ||
+          nonNegative(object(a.coverage).unrepresentedFraction) !== 0 ||
+          weights.filter((w) => w.weight >= 0.05).length < 3 ||
+          Math.abs(weights.reduce((sum, w) => sum + w.weight, 0) - 1) > 1e-6 ||
+          contributors.some(
+            (g) =>
+              g?.freshness !== "fresh" ||
+              g.windows[i].totalMm === null ||
+              g.windows[i].convention !== convention,
+          )
+        )
+          fail();
+      }
+      return { hours, status, estimateMm };
+    }),
+  };
+  return {
+    status,
+    end: status === "available" ? timestamp(row.end) : null,
+    uncertain: integer(row.uncertain),
+    unlocated: integer(row.unlocated),
+    unavailable: array(row.unavailable ?? [], 50).map(id),
+    inventory,
+    gauges,
+    area,
   };
 }
 
@@ -213,7 +359,22 @@ export function toPublicUpstreamMeasurements(
   const omittedMeasurements =
     stations.reduce((total, station) => total + station.measurements.length, 0) -
     data.reduce((total, station) => total + station.measurements.length, 0);
-  return { ...metadata, data, omittedMeasurements };
+  const rainIds = new Set(
+    data.flatMap((s) =>
+      s.measurements
+        .filter((m) => m.parameter === "rainfall" && m.periodSeconds === 900 && m.unit === "mm")
+        .map((m) => m.measurementId),
+    ),
+  );
+  const rain = metadata.rainfall;
+  const rainfall =
+    rain &&
+    rain.unavailable.every((key) => rainIds.has(key)) &&
+    rain.gauges.every((g) => rainIds.has(g.measurementId)) &&
+    (!rain.area || rain.area.weights.every((w) => rainIds.has(w.key)))
+      ? rain
+      : undefined;
+  return { ...metadata, rainfall, data, omittedMeasurements };
 }
 
 export type PublicUpstreamMeasurements = ReturnType<typeof toPublicUpstreamMeasurements>;

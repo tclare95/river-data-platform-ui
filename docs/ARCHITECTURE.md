@@ -263,3 +263,14 @@ See [RDP inventory status](https://github.com/tclare95/river-data-platform/blob/
 ## Backend dependency
 
 Catalogue geography follows the [RDP consumer contract](https://github.com/tclare95/river-data-platform/blob/main/docs/CATALOGUE-GEOGRAPHY.md) and resolves from the managed catalogue. The adapter accepts older responses and omits malformed or unrecognised geography. The public projection includes verified river names, verified coordinates with their provider resolution, and allowlisted EA station evidence links. Retrieval time stays in the adapter.
+
+## Catchment rainfall
+
+Explorer opts into `rainfall=true` on the existing signed upstream-measurements call.
+Deploy the compatible read service first. A 400 from an older service retries ordinary discovery.
+The server projects observations and weights only for public, position-matched rainfall IDs and
+filters inventory names through the same public provider list as area discovery. Unpublished
+sites provide context only. The platform owns all spatial and temporal eligibility rules.
+When tracing a selected level station, the catchment panel reads the existing seven-day history
+endpoint at the same exclusive UTC hour and reuses the gap-aware chart. Changing the selection
+cancels the chart read. Forecast services are independent.
