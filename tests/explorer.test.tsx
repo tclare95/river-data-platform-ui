@@ -2274,7 +2274,7 @@ describe("measurement explorer", () => {
     vi.stubGlobal("fetch", fetchView);
     render(<MeasurementExplorer items={items} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Kegworth / }));
-    fireEvent.click(screen.getByRole("button", { name: "Trace upstream catchment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
     const panel = within(await screen.findByRole("region", { name: "Catchment rainfall" }));
     expect(panel.getByText("0 mm")).toBeVisible();
     expect(panel.getByText(/1 missing/)).toBeVisible();

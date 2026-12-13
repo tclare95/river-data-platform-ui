@@ -161,8 +161,9 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
         <>
           <p>
             {Math.round(area.within10 * 100)}% of the modelled area lies within 10 km of a gauge.
-            Nearest-gauge weighting (Thiessen, {area.cellSizeM} m grid) can miss local storms and
-            elevation effects.
+            <Link className="link" href="/about#rainfall">
+              How the estimate works
+            </Link>
           </p>
           {area.windows.every(
             (w) => w.status === area.windows[0].status && w.estimateMm === null,
