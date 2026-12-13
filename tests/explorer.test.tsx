@@ -187,6 +187,7 @@ function catchmentResults(
       matchStatus: "Matched",
       catchment: { id, areaKm2: 12.5, pourPointOffsetM: 43.5 },
       omittedMeasurements,
+      rainfall: undefined,
       networkCoverage: { completeness: uncertain ? "incomplete" : "complete" },
       meta: {
         scope: "published_rainfall_level_flow",
@@ -2219,6 +2220,70 @@ describe("measurement explorer", () => {
     expect(mapMock.create).toHaveBeenLastCalledWith(
       expect.objectContaining({ center: [-1.3, 52.8], zoom: 8.5 }),
     );
+  });
+
+  it("shows rainfall and the selected river gauge history together after tracing", async () => {
+    addPublishedPositions();
+    const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
+    const response = await catchmentResults([[stone]]).json();
+    response.data.rainfall = {
+      unavailable: [],
+      status: "available",
+      end: "2026-11-19T12:00:00Z",
+      uncertain: 1,
+      unlocated: 2,
+      inventory: {
+        complete: false,
+        uncertain: 1,
+        sites: [{ name: "Unmonitored site", provider: "environment-agency" }],
+        sources: [],
+      },
+      gauges: [
+        {
+          measurementId: stone.measurementId,
+          freshness: "stale",
+          windows: [
+            {
+              hours: 6,
+              totalMm: 0,
+              expected: 24,
+              eligible: 24,
+              absent: 0,
+              ineligible: 0,
+              convention: "unverified",
+            },
+            {
+              hours: 12,
+              totalMm: null,
+              expected: 48,
+              eligible: 47,
+              absent: 1,
+              ineligible: 0,
+              convention: "unverified",
+            },
+          ],
+        },
+      ],
+      area: null,
+    };
+    const fetchView = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(catchmentTrace())
+      .mockResolvedValueOnce(Response.json(response))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetchView);
+    render(<MeasurementExplorer items={items} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Kegworth / }));
+    fireEvent.click(screen.getByRole("button", { name: "Trace upstream catchment" }));
+    const panel = within(await screen.findByRole("region", { name: "Catchment rainfall" }));
+    expect(panel.getByText("0 mm")).toBeVisible();
+    expect(panel.getByText(/1 missing/)).toBeVisible();
+    expect(panel.getByText(/stale/)).toBeVisible();
+    expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
+    fireEvent.click(panel.getByText(/Discoverable gauges/));
+    expect(panel.getByText(/Unmonitored site/)).toBeVisible();
+    expect(await panel.findByText("Level history unavailable")).toBeVisible();
+    expect(fetchView.mock.calls[2][0]).toContain("/history?from=2026-11-12");
   });
 
   it("reopens the trace panel on Back after clearing a station's catchment", async () => {

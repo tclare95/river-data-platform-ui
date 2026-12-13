@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { Button } from "@/components/button";
+import { CatchmentRain } from "./catchment-rain";
 import { CatchmentMeasurements, type CatchmentDiscovery } from "./catchment-measurements";
 import {
   fetchInventoryArea,
@@ -394,7 +395,7 @@ export function StationMap({
           if (document.getElementById(detailsId)?.contains(document.activeElement)) {
             panelFocus.current = true;
           }
-          setPanel((current) => current ?? "catchment");
+          setPanel("catchment");
           if (fromMap) {
             select(undefined);
             setInventorySelection(undefined);
@@ -1493,14 +1494,28 @@ export function StationMap({
                 </div>
               ) : null}
               {trace && catchment ? (
-                <CatchmentMeasurements
-                  discovery={discovery ?? { status: "loading" }}
-                  find={() => {
-                    if (upstreamResult) void findMeasurements(trace.point, upstreamResult);
-                  }}
-                  refreshTrace={() => selectPoint(trace.point)}
-                  comparisonAction={comparisonAction}
-                />
+                <>
+                  {discovery?.status === "result" && discovery.data.status === "available" ? (
+                    <CatchmentRain
+                      result={discovery.data}
+                      level={
+                        activeStation &&
+                        trace.point[0] === activeStation.position.longitude &&
+                        trace.point[1] === activeStation.position.latitude
+                          ? measures.find((m) => m.measurement?.parameter === "level")?.measurement
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                  <CatchmentMeasurements
+                    discovery={discovery ?? { status: "loading" }}
+                    find={() => {
+                      if (upstreamResult) void findMeasurements(trace.point, upstreamResult);
+                    }}
+                    refreshTrace={() => selectPoint(trace.point)}
+                    comparisonAction={comparisonAction}
+                  />
+                </>
               ) : null}
             </>
           ) : null}

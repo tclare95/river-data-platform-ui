@@ -32,10 +32,15 @@ export async function GET(request: Request) {
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]);
   try {
     const rdp = getRdpClient();
-    const result = await rdp.getUpstreamMeasurements(
-      { lon, lat, release: release ?? undefined },
-      signal,
-    );
+    const point = { lon, lat, release: release ?? undefined };
+    const result = await rdp
+      .getUpstreamMeasurements({ ...point, rainfall: true }, signal)
+      .catch((error) => {
+        // Keep discovery usable with earlier read services.
+        if (error instanceof RdpError && error.status === 400)
+          return rdp.getUpstreamMeasurements(point, signal);
+        throw error;
+      });
     // Shared catalogue loads keep their own deadline when this browser disconnects.
     const catalogue =
       result.status === "available"
