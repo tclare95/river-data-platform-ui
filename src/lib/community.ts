@@ -1,15 +1,11 @@
 import "server-only";
+import { accountsEnabled } from "./accounts-enabled";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 
-export function accountsEnabled() {
-  return Boolean(
-    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY &&
-    process.env.CLERK_SECRET_KEY &&
-    process.env.RDP_COMMUNITY_URL &&
-    process.env.RDP_COMMUNITY_SECRET &&
-    process.env.RDP_DATA_MODE === "live",
-  );
-}
+import { communityConfig, communityTransport } from "./rdp/community";
+import { readBoundedJson } from "./rdp/transport";
+
+let signedPost: ReturnType<typeof communityTransport> | undefined;
 
 export type CommunityAction = "request" | "follow" | "unfollow" | "approve" | "reject";
 export type Item = {
@@ -54,20 +50,24 @@ export async function community(
       !(process.env.NODE_ENV === "development" && url.origin === "http://127.0.0.1:5058")
     )
       return { error: unavailable };
-    const response = await fetch(url.href, {
-      method: "POST",
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(25000),
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + process.env.RDP_COMMUNITY_SECRET,
-        "X-Clerk-Subject": userId,
-        "X-Verified": String(verified),
-      },
-      body: JSON.stringify({ action, key }),
-    });
-    const data = await response.json();
+    const response = process.env.VERCEL_ENV
+      ? await (signedPost ??= communityTransport(communityConfig()))(
+          JSON.stringify({ subject: userId, verified, action, key }),
+        )
+      : await fetch(url.href, {
+          method: "POST",
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(25000),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + process.env.RDP_COMMUNITY_SECRET,
+            "X-Clerk-Subject": userId,
+            "X-Verified": String(verified),
+          },
+          body: JSON.stringify({ action, key }),
+        });
+    const data = (await readBoundedJson(response, 256 * 1024)) as Account & { error: string };
     if (!response.ok)
       return { error: Object.hasOwn(errors, data.error) ? errors[data.error] : unavailable };
     if (
