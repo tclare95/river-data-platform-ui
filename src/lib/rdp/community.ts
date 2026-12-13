@@ -9,7 +9,7 @@ export function communityConfig(env: Readonly<Record<string, string | undefined>
   const url = env.RDP_COMMUNITY_URL ?? "";
   if (
     config.mode !== "live" ||
-    !/^https:\/\/[a-z0-9]{26}\.lambda-url\.eu-west-1\.on\.aws\/community$/.test(url)
+    !/^https:\/\/[a-z0-9]{32}\.lambda-url\.eu-west-1\.on\.aws\/community$/.test(url)
   )
     throw new Error("Invalid community endpoint");
   const roleArn = config.roleArn.replace(/-ui-vercel-(production|preview)$/, "-community-caller");

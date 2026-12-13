@@ -13,7 +13,7 @@ export default function proxy(
   event: import("next/server").NextFetchEvent,
 ) {
   if (!middleware) return NextResponse.next();
-  if (production && request.nextUrl.origin !== origin) {
+  if (production && request.headers.get("host") !== new URL(origin).host) {
     // Clerk production cookies belong to the custom domain. Keep the path and query on old Explorer links.
     const target = new URL(origin);
     target.pathname = request.nextUrl.pathname;

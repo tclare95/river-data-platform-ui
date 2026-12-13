@@ -7,7 +7,8 @@ const env = {
   RDP_AWS_REGION: "eu-west-1",
   RDP_ROLE_ARN: "arn:aws:iam::123456789012:role/river-data-platform-staging-ui-vercel-preview",
   RDP_READ_API_URL: "https://abc.execute-api.eu-west-1.amazonaws.com/staging",
-  RDP_COMMUNITY_URL: "https://abcdefghijklmnopqrstuvwxyz.lambda-url.eu-west-1.on.aws/community",
+  RDP_COMMUNITY_URL:
+    "https://abcdefghijklmnopqrstuvwxyz123456.lambda-url.eu-west-1.on.aws/community",
 };
 it("uses the stage caller and signs the exact community body", async () => {
   const config = communityConfig(env);
