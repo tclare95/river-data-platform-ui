@@ -16,15 +16,11 @@ export function ObservationSummaryStats({
   }
   if (summary.status !== "available") {
     const reason = {
-      latest_unavailable: "A latest observation is needed.",
-      not_recent: "A recent observation is needed.",
-      insufficient: "There aren’t enough consecutive observations.",
+      latest_unavailable: "Latest reading unavailable",
+      not_recent: "No recent reading",
+      insufficient: "Too few consecutive readings",
     }[summary.status];
-    return (
-      <EmptyState title="Recent changes unavailable" className="px-3 py-2 sm:px-3">
-        {reason}
-      </EmptyState>
-    );
+    return <EmptyState title={reason} className="px-3 py-2 sm:px-3" />;
   }
 
   const unit = measurement.unit;
@@ -46,10 +42,7 @@ export function ObservationSummaryStats({
   ];
   return (
     <div className="space-y-2 text-sm">
-      <p>
-        <span className="font-medium">{recent?.trend ?? "Trend unavailable"}</span>
-        <span className="text-ink-muted"> · Based on observations</span>
-      </p>
+      <p className="font-medium">{recent?.trend ?? "Trend unavailable"}</p>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 min-[380px]:grid-cols-3">
         {stats.map(([label, value]) => (
           <div key={label}>

@@ -37,11 +37,11 @@ export function CatchmentMeasurements({
     <section aria-labelledby={titleId} className="space-y-2 border-t border-line pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={titleId} className="font-semibold">
-          Catchment measurements
+          Measurements
         </h2>
         {refreshNeeded || discovery.status === "unavailable" ? (
           <Button onClick={refreshNeeded ? refreshTrace : find}>
-            {refreshNeeded ? "Refresh catchment" : "Try again"}
+            {refreshNeeded ? "Refresh catchment" : "Retry"}
           </Button>
         ) : null}
       </div>
@@ -51,9 +51,7 @@ export function CatchmentMeasurements({
       {refreshNeeded ? (
         <ErrorState
           title={
-            discovery.status === "release-changed"
-              ? "The river network release has changed"
-              : "Measurement results are for a different catchment"
+            discovery.status === "release-changed" ? "River network updated" : "Catchment changed"
           }
           className="px-3 py-2"
         />
@@ -64,9 +62,7 @@ export function CatchmentMeasurements({
       {result && !available ? (
         <EmptyState
           title={
-            result.status === "location_not_matched"
-              ? "River point could not be matched"
-              : "Catchment unavailable for this search"
+            result.status === "location_not_matched" ? "No river match" : "Catchment unavailable"
           }
           className="px-3 py-2"
         />
@@ -76,34 +72,31 @@ export function CatchmentMeasurements({
           <div role="status" className="space-y-1 text-sm text-ink-muted">
             {stationCount > 0 ? (
               <p>
-                {stationCount} {stationCount === 1 ? "station" : "stations"} inside the modelled
-                catchment.
+                {stationCount} {stationCount === 1 ? "station" : "stations"} in the modelled
+                catchment
               </p>
             ) : (
               <EmptyState
                 title={
                   omitted > 0
-                    ? "Matching measurements could not be displayed"
-                    : "No matching published measurements"
+                    ? "Matching measurements unavailable"
+                    : "No published measurements found"
                 }
                 className="px-3 py-2"
               />
             )}
-            <p>Search covers published rainfall, level and flow only.</p>
-            {stationCount > 0 && omitted > 0 ? (
-              <p>Some matching measurements could not be displayed.</p>
-            ) : null}
+            <Link className="link" href="/about#catchments">
+              How stations are included
+            </Link>
+            {stationCount > 0 && omitted > 0 ? <p>Some measurements unavailable</p> : null}
             {counts.unknown + counts.ambiguous > 0 ? (
-              <p>Published stations with missing or uncertain positions were excluded.</p>
+              <p>Excluded · missing or uncertain locations ({counts.unknown + counts.ambiguous})</p>
             ) : null}
             {counts.nearBoundary > 0 ? (
-              <p>
-                Published stations near the catchment boundary were excluded due to location
-                uncertainty.
-              </p>
+              <p>Excluded · uncertain boundary locations ({counts.nearBoundary})</p>
             ) : null}
             {available.networkCoverage.completeness === "incomplete" ? (
-              <p>Upstream river network coverage is incomplete.</p>
+              <p>Partial upstream network coverage</p>
             ) : null}
           </div>
           {stationCount > 0 ? (

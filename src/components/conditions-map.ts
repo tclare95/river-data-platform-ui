@@ -37,7 +37,7 @@ export function conditionsMeasurement(
 
 function conditionsLabel(measurement: PublicMeasurement, data: SummaryResponse | null) {
   const latest = data?.latest;
-  if (latest?.status === "no_observations") return "No observations";
+  if (latest?.status === "no_observations") return "No readings yet";
   if (
     latest?.kind !== "instantaneous" ||
     latest.status !== "available" ||

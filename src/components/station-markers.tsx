@@ -185,9 +185,6 @@ export function StationMarkerControls({
             </li>
           ))}
         </ul>
-        <p className="mt-1">
-          A station is marked published if RDP publishes any of its measurements.
-        </p>
       </details>
     </div>
   );

@@ -12,7 +12,7 @@ export const metadata = { title: "My measurements" };
 const statuses = {
   pending: "Awaiting review",
   approved: "Approved · awaiting collection",
-  collecting: "Collection selected · awaiting publication",
+  collecting: "Awaiting publication",
   published: "Published",
   rejected: "Declined",
   unavailable: "No longer published",
@@ -37,7 +37,7 @@ function Group({
               ? "No requests awaiting review."
               : mode === "requests"
                 ? "No requests yet."
-                : "You aren’t following any measurements yet."
+                : "No followed measurements yet."
           }
         />
       ) : (

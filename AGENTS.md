@@ -28,6 +28,13 @@ Simple, clean and river-first. Keep copy short and useful. **No eyebrows, should
 
 Design for different kinds of visitors. Use the map as the primary Explorer workspace, with searchable list fallback and progressively disclosed detail and analysis. Distinguish unavailable, not collected, stale and unknown states. Never present an observation as a safety recommendation.
 
+### Visitor copy
+
+- Lead with maps, charts and readings. Remove introductions, repeated labels, implementation notes and unused wrappers. Prefer “stations”, “readings”, “data coverage”, “Compare” and “Retry”. Apply this to tooltips, generated messages and accessible names too.
+- Show one short indicator per relevant limitation. Keep missing, stale, estimated, invalid, unknown, partial and unavailable data distinct from each other and from zero. Keep units, original times, quality, provenance and required provider and map credits in context.
+- Put general sources, methodology, coverage limits and safety guidance in About. Preserve section IDs and link directly to the relevant heading. Keep keyboard access, live announcements and table alternatives.
+- Check rendered desktop and mobile layouts. Test states and links alongside the underlying behaviour.
+
 ## UI foundation
 
 - Design tokens live in `src/app/globals.css` (`@theme`): `canvas`, `surface`, `ink`, `ink-muted`, `line`, `accent`, `danger`, `max-w-page`, `max-w-copy`. Use token utilities, not raw hex values. Add a token only when a real component needs it.

@@ -29,21 +29,19 @@ function HistoryBody({
   if (result.status === "unavailable") {
     return (
       <ErrorState
-        title="History unavailable right now"
+        title="History unavailable"
         action={
           <a href={`${measurementPath(measurement.measurementId)}?range=${range}`} className="link">
-            Try again
+            Retry
           </a>
         }
-      >
-        Part of this period couldn’t be loaded, so no readings are shown.
-      </ErrorState>
+      />
     );
   }
   if (result.status === "too_large") {
     return (
-      <EmptyState title={`Too many readings to show for ${span}`}>
-        <Announce targetId={STATUS_ID} text={`Too many readings to show for ${span}`} />
+      <EmptyState title={`Too many readings for ${span}`}>
+        <Announce targetId={STATUS_ID} text={`Too many readings for ${span}`} />
         Choose a shorter range.
       </EmptyState>
     );
@@ -64,7 +62,7 @@ function HistoryBody({
         <div className="space-y-1">
           <CoverageNote coverage={result.coverage} />
           <p className="text-sm text-ink-muted">
-            Retrieved <Time value={result.retrievedAt} />. Times are UK time.
+            Retrieved <Time value={result.retrievedAt} /> · UK time
           </p>
         </div>
       </div>
@@ -102,13 +100,12 @@ function HistoryBody({
       <div className="space-y-1">
         {missing.length > 0 ? (
           <p className="text-sm text-ink-muted">
-            Readings are missing in {missing.length} {missing.length === 1 ? "place" : "places"},
-            shown as breaks in the line.
+            {missing.length} {missing.length === 1 ? "gap" : "gaps"} in readings
           </p>
         ) : null}
         <CoverageNote coverage={result.coverage} />
         <p className="text-sm text-ink-muted">
-          Retrieved <Time value={result.retrievedAt} />. Times are UK time.
+          Retrieved <Time value={result.retrievedAt} /> · UK time
         </p>
       </div>
       <details className="group">

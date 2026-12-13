@@ -35,10 +35,10 @@ function LoadedSummary({ measurement }: { measurement: PublicMeasurement }) {
   }, [id]);
 
   if (!data) {
-    return <LoadingState label="Loading observation summary" lines={1} className="px-3 py-2" />;
+    return <LoadingState label="Loading recent changes" lines={1} className="px-3 py-2" />;
   }
   if (data === "unavailable") {
-    return <ErrorState title="Observation summary unavailable" className="px-3 py-2" />;
+    return <ErrorState title="Recent changes unavailable" className="px-3 py-2" />;
   }
   const datum = datumSummary(measurement);
   return (
@@ -62,9 +62,9 @@ export function ObservationSummaryDisclosure({ measurement }: { measurement: Pub
     >
       <summary
         className="w-fit cursor-pointer py-1 font-medium text-accent"
-        aria-label={`Recent observations for ${measurement.name} ${parameterLabel(measurement.parameter).toLowerCase()}`}
+        aria-label={`Recent changes for ${measurement.name} ${parameterLabel(measurement.parameter).toLowerCase()}`}
       >
-        Recent observations
+        Recent changes
       </summary>
       {open ? <LoadedSummary key={measurement.measurementId} measurement={measurement} /> : null}
     </details>

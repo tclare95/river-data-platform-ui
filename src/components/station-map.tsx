@@ -65,9 +65,9 @@ import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements
 
 const matchLabels = {
   Matched: "River matched",
-  Ambiguous: "Several rivers could match. Try a point closer to the river.",
+  Ambiguous: "Several matches. Pick a point closer to the river.",
   NoMatch: "No river matched this point.",
-  OutOfCoverage: "Point is outside the river network coverage.",
+  OutOfCoverage: "Outside river network coverage",
 };
 
 const traceErrors: Record<number, string> = {
@@ -100,8 +100,9 @@ function cameraParams(map: MapLibreMap) {
 
 export type WorkspacePanel = "stations" | "layers" | "catchment" | "comparison";
 
+// A slightly translucent surface prevents Chromium from blanking the WebGL map above a scrolling panel.
 const panelClass =
-  "explorer-panel min-w-0 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-3 text-sm shadow-md";
+  "explorer-panel min-w-0 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface/99 p-3 text-sm shadow-md";
 
 type LocatedStation = StationGroup &
   Pick<PublicMeasurement, "locationEvidence" | "source"> & {
@@ -1013,8 +1014,8 @@ export function StationMap({
           latest: measurementId ? latestById.get(measurementId) : undefined,
           availability: {
             published: "Published measurement unavailable",
-            not_published: "No data published by RDP",
-            unknown: "RDP availability unknown",
+            not_published: "No published data",
+            unknown: "Availability unknown",
           }[status],
         }),
       )
@@ -1115,12 +1116,12 @@ export function StationMap({
           <div className="absolute top-2 left-2 z-20 max-w-[min(26rem,calc(100%-4rem))] space-y-2 rounded-md bg-surface p-2 text-sm shadow [@media(scripting:none)]:hidden">
             <p role="status" className="text-ink-muted">
               {choosingTracePoint
-                ? "Select a point on a river to trace its upstream catchment."
+                ? "Select a river point to trace upstream"
                 : tracePending
                   ? "Tracing river…"
                   : status === "loading"
                     ? "Loading map…"
-                    : "Some basemap details could not load."}
+                    : "Map partly loaded"}
             </p>
             {choosingTracePoint || tracePending ? (
               <div className="flex flex-wrap gap-2">
@@ -1163,10 +1164,6 @@ export function StationMap({
               name={activeStation.name}
               river={inventorySelected ? inventorySelected.watercourse : selected?.watercourseName}
               measures={measures}
-              discoverable={
-                inventorySelected &&
-                classifyStation([], inventorySelected.measures).availability === "discoverable"
-              }
               headingRef={heading}
               collapsed={collapsed}
               onToggle={() => setCollapsed(!collapsed)}
@@ -1180,15 +1177,15 @@ export function StationMap({
                     ids={selectedRainfallIds}
                     emptyLabel={
                       inventorySelectionRain?.rainfallMarker.availability === "discoverable"
-                        ? "No rainfall observations published by RDP"
-                        : "Rainfall total unavailable for this station"
+                        ? "No published rainfall data"
+                        : "Rainfall total unavailable"
                     }
                   />
                 ) : null
               }
             >
               <p className="text-ink-muted">
-                Station reference position · {activeStation.position.precisionMetres} m resolution
+                Location · {activeStation.position.precisionMetres} m resolution
                 {selected?.locationEvidence ? (
                   <>
                     {" · "}
@@ -1203,7 +1200,7 @@ export function StationMap({
                   selectPoint([activeStation.position.longitude, activeStation.position.latitude])
                 }
               >
-                Trace upstream catchment
+                Trace upstream
               </Button>
             </StationSelection>
           ) : inventoryKey && !unavailable ? (
@@ -1218,16 +1215,12 @@ export function StationMap({
                     lines={1}
                     className="border-0 p-0"
                   />
-                  <Button onClick={dismissStation}>Clear station selection</Button>
+                  <Button onClick={dismissStation}>Clear selection</Button>
                 </div>
               ) : (
                 <EmptyState
-                  title={
-                    inventoryUnavailable
-                      ? "Selected station is temporarily unavailable"
-                      : "Selected station could not be found"
-                  }
-                  action={<Button onClick={dismissStation}>Clear station selection</Button>}
+                  title={inventoryUnavailable ? "Station unavailable" : "Station not found"}
+                  action={<Button onClick={dismissStation}>Clear selection</Button>}
                 />
               )}
             </div>
@@ -1279,14 +1272,12 @@ export function StationMap({
               {showConditions ? (
                 <p className="text-ink-muted">
                   {conditions?.zoomedOut
-                    ? "Zoom in to see recent river conditions."
-                    : "Recent trends at up to four nearby published gauges."}
+                    ? "Zoom in for river conditions"
+                    : "Trends at up to four nearby gauges"}
                 </p>
               ) : null}
               {rainfallEnabled && rainfall.limited ? (
-                <p role="status">
-                  Showing up to four rainfall totals. Select a gauge or zoom in to see more.
-                </p>
+                <p role="status">Up to four totals · Select a gauge or zoom in for more</p>
               ) : null}
               {!rainfallEnabled && stations.length > 0 ? (
                 <Button
@@ -1310,7 +1301,7 @@ export function StationMap({
               ) : null}
               {rainfallEnabled ? (
                 <p className="text-ink-muted">
-                  Outlined gauges are discoverable only. Dotted gauges have unknown publication.
+                  Outline · No published data. Dots · Availability unknown.
                 </p>
               ) : (
                 <StationMarkerControls filters={filters} onChange={setFilters} />
@@ -1323,22 +1314,19 @@ export function StationMap({
                 onSelect={selectInventory}
                 browse={browseInventory}
               />
-              <details className="text-sm text-ink-muted">
-                <summary className="flex min-h-11 cursor-pointer items-center underline">
-                  Map sources and coverage
-                </summary>
-                <p>
-                  Basemap by{" "}
-                  <a className="link" href="https://openfreemap.org/">
-                    OpenFreeMap
-                  </a>{" "}
-                  using OpenStreetMap data.
-                </p>
-                <p>
-                  Drainage area overview boundaries are currently unavailable. Select a river point
-                  to check for a modelled upstream catchment.
-                </p>
-              </details>
+              <p className="text-sm text-ink-muted">
+                <a className="link" href="https://openfreemap.org/">
+                  OpenFreeMap
+                </a>{" "}
+                · ©{" "}
+                <a className="link" href="https://www.openstreetmap.org/copyright">
+                  OpenStreetMap contributors
+                </a>{" "}
+                ·{" "}
+                <a className="link" href="/about#sources">
+                  Map sources
+                </a>
+              </p>
             </>
           ) : null}
           {shareControls}
@@ -1387,7 +1375,7 @@ export function StationMap({
                 {snapped?.position ? (
                   <span className="inline-flex items-center gap-1.5">
                     <span aria-hidden="true" className="size-2 rounded-full bg-compare-secondary" />
-                    Snapped sample · {Math.round(snapped.snapOffsetM)} m away
+                    Matched river point · {Math.round(snapped.snapOffsetM)} m away
                   </span>
                 ) : null}
                 {showCatchment && catchment?.pourPointOffsetM === 0 && snapped?.position ? (
@@ -1396,7 +1384,7 @@ export function StationMap({
                       aria-hidden="true"
                       className="size-3 rounded-full border-2 border-accent"
                     />
-                    Catchment pour point · at the snapped sample
+                    Catchment outlet · at the matched point
                   </span>
                 ) : null}
               </p>
@@ -1409,11 +1397,11 @@ export function StationMap({
                         ? ` · ${result.route.direction} route ${result.route.completeness}`
                         : null}
                       {result.matchStatus === "Matched" && !traceGeometry(result)
-                        ? " · No route geometry to display"
+                        ? " · Route map unavailable"
                         : null}
                     </p>
                     {direction === "upstream" && result.matchStatus === "Matched" && !catchment ? (
-                      <p>Catchment boundary unavailable for this trace.</p>
+                      <p>Catchment boundary unavailable</p>
                     ) : null}
                   </>
                 ) : (
@@ -1425,12 +1413,13 @@ export function StationMap({
                   disabled={tracePending}
                   onClick={() => void traceFrom(trace.point, direction, { previous: trace })}
                 >
-                  Retry trace
+                  Retry
                 </Button>
               ) : null}
               {provenance ? (
                 <p className="break-words text-ink-muted">
-                  Release {provenance.release.releaseId} · {provenance.release.version.slice(0, 12)}
+                  Network · {provenance.release.releaseId} ·{" "}
+                  {provenance.release.version.slice(0, 12)}
                   {provenance.attribution ? ` · ${provenance.attribution}` : null}
                 </p>
               ) : null}
@@ -1491,16 +1480,14 @@ export function StationMap({
                 <div className="space-y-1 text-ink-muted">
                   <p>
                     <strong className="text-ink">
-                      Selected point’s modelled catchment · {formatArea.format(catchment.areaKm2)}{" "}
-                      km²
+                      Modelled catchment · {formatArea.format(catchment.areaKm2)} km²
                     </strong>
                   </p>
-                  <p>Source · {catchment.sourceNetworkRelease}</p>
+                  <p className="break-words">{catchment.sourceNetworkRelease}</p>
                   {catchment.pourPointOffsetM > 0 ? (
                     <p>
-                      The catchment pour point is a published sample{" "}
-                      {formatArea.format(catchment.pourPointOffsetM)} m downstream of the snapped
-                      river sample for the selected point.
+                      Catchment outlet · {formatArea.format(catchment.pourPointOffsetM)} m
+                      downstream of the matched point
                     </p>
                   ) : null}
                 </div>

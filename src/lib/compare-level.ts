@@ -2,9 +2,9 @@ import type { SeriesReading } from "@/lib/history/series";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
 export const LEVEL_VIEWS = {
-  absolute: "Absolute observed levels",
-  baseline: "Change from first observation",
-  normalised: "Min-max normalised",
+  absolute: "Recorded levels",
+  baseline: "Change from first reading",
+  normalised: "Relative levels (0–1)",
 } as const;
 
 export type LevelView = keyof typeof LEVEL_VIEWS;

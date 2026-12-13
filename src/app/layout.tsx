@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     default: "River Data Platform",
     template: "%s · River Data Platform",
   },
-  description: "Explore river observations and history.",
+  description: "Explore river levels, flow and rainfall.",
 };
 
 export const viewport: Viewport = {

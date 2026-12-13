@@ -58,19 +58,19 @@ describe("measurement detail page", () => {
     expect(latest).toHaveTextContent(/Checked/);
     expect(latest).toHaveTextContent(/Quality\s*Good/);
     expect(latest).not.toHaveTextContent('"Good"');
-    expect(latest).not.toHaveTextContent("Not recent");
+    expect(latest).not.toHaveTextContent("Stale");
     expect(latest.querySelector("time")).toHaveAttribute("datetime");
     expect(fact("Unit")).toHaveTextContent("mASD");
     expect(fact("Datum")).toHaveTextContent("ASD");
     expect(fact("Reporting")).toHaveTextContent("Every 15 minutes");
     expect(fact("Measurement ID")).toHaveTextContent("ea-colwick-level");
-    expect(screen.getByRole("link", { name: "All measurements" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to map" })).toHaveAttribute("href", "/");
     expect(screen.getByText(/Open Government Licence v3.0/)).toBeInTheDocument();
   });
 
   it("labels fixture data as sample data", async () => {
     await renderDetail("ea-colwick-level");
-    expect(screen.getByRole("note")).toHaveTextContent("not real observations");
+    expect(screen.getByRole("note")).toHaveTextContent("No live readings");
   });
 
   it("shows a verified river and links to the public station record", async () => {
@@ -94,7 +94,7 @@ describe("measurement detail page", () => {
     });
     await renderDetail("ea-colwick-level");
     expect(screen.getByText("River Trent · mASD · Local gauge datum (ASD)")).toBeInTheDocument();
-    const source = screen.getByText("Source and collection").closest("details")!;
+    const source = screen.getByText("Source and timing").closest("details")!;
     source.open = true;
     expect(within(source).getByRole("link", { name: "Environment Agency" })).toHaveAttribute(
       "href",
@@ -112,7 +112,7 @@ describe("measurement detail page", () => {
     await renderDetail("ea-shardlow-flow");
     const latest = screen.getByRole("region", { name: "Last known reading" });
     expect(latest).toHaveTextContent(/m3\/s/);
-    expect(latest).toHaveTextContent("Not recent");
+    expect(latest).toHaveTextContent("Stale");
     // Flow has no vertical datum: RDP's `unknown` is not shown as a missing one.
     expect(screen.queryByText("Datum", { selector: "dt" })).toBeNull();
   });
@@ -129,7 +129,7 @@ describe("measurement detail page", () => {
   it("says no observations rather than showing zero", async () => {
     await renderDetail("ea-kegworth-level");
     const latest = screen.getByRole("region", { name: "Latest reading" });
-    expect(latest).toHaveTextContent("No observations collected");
+    expect(latest).toHaveTextContent("No readings yet");
     expect(latest.textContent).not.toMatch(READING);
     expect(screen.queryByRole("region", { name: /Also at/ })).toBeNull();
   });
@@ -151,9 +151,7 @@ describe("measurement detail page", () => {
     });
     await renderDetail("ea-colwick-level");
     const latest = screen.getByRole("region", { name: "Latest reading" });
-    expect(within(latest).getByRole("alert")).toHaveTextContent(
-      "Latest reading unavailable right now",
-    );
+    expect(within(latest).getByRole("alert")).toHaveTextContent("Reading unavailable");
     expect(latest.textContent).not.toMatch(READING);
     expect(fact("Unit")).toHaveTextContent("mASD");
   });

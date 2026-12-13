@@ -48,9 +48,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
     return (
       <PageMain>
         <PageHeader title="Compare measurements" />
-        <ErrorState title="Measurements are unavailable right now" className="mt-8">
-          Please try again in a few minutes.
-        </ErrorState>
+        <ErrorState title="Measurements unavailable" className="mt-4" />
       </PageMain>
     );
   }
@@ -67,11 +65,11 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
   const now = new Date().getTime();
   const error =
     query.repeated || selected.length < uniqueIds.size
-      ? "One of those measurements isn’t available to compare. Choose another."
+      ? "Measurement unavailable. Choose another."
       : selected.length < query.ids.length
         ? "Choose different measurements."
         : needsMoreCompareAxes(selected)
-          ? "These measurements need more than two separate axes because of their types, units, level datums or rainfall periods. Remove a measurement to compare them."
+          ? "Only two axes fit. Remove a measurement."
           : null;
   const ready = selected.length >= 2 && !error;
   const candidates = options
@@ -101,7 +99,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
       {catalogue.mode === "fixture" ? <FixtureNote className="mt-4" /> : null}
 
       {options.length < 2 ? (
-        <EmptyState title="Not enough measurements to compare yet" className="mt-8" />
+        <EmptyState title="Comparison needs two measurements" className="mt-8" />
       ) : (
         <>
           {selected.length ? (
@@ -140,7 +138,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
                 period={{ range, window }}
                 presentation={presentation}
               />
-              <label htmlFor="compare-add" className="block text-sm font-medium">
+              <label htmlFor="compare-add" className="sr-only">
                 {selected.length ? "Add a measurement" : "Choose a measurement"}
               </label>
               <div className="mt-1.5 flex max-w-copy gap-2">
@@ -180,8 +178,13 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
               </div>
               {hasIncompatible ? (
                 <p id="compare-scales" className="mt-2 text-sm text-ink-muted">
-                  The chart supports two axes. Measurements that need a third have a different type,
-                  unit, level datum or rainfall period.
+                  Two axes maximum.{" "}
+                  <span className="sr-only">
+                    Types, units, level datums and rainfall periods may need separate axes.
+                  </span>{" "}
+                  <a className="link" href="/about#comparison">
+                    Which measurements fit?
+                  </a>
                 </p>
               ) : null}
             </form>
@@ -200,7 +203,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/compare"
             />
           ) : example && !error && selected.length === 0 ? (
             <p className="mt-6 text-sm text-ink-muted">
-              For example,{" "}
+              Try{" "}
               <Link
                 className="link"
                 href={compareHref(example.map(({ measurementId }) => measurementId))}

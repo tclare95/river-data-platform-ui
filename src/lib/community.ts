@@ -17,17 +17,17 @@ export type Item = {
 };
 type Account = { following: Item[]; requests: Item[]; review: Item[] | null };
 const errors: Record<string, string> = {
-  verification: "Verify your primary email in your account before requesting collection.",
-  ineligible: "This measurement is no longer eligible. Refresh the station details.",
+  verification: "Verify your primary email to request collection.",
+  ineligible: "Request no longer eligible. Refresh station details.",
   busy: "Provider checks are busy. Try again in a minute.",
   capacity: "Collection capacity is full.",
-  sponsored: "You’ve reached your sponsorship limit.",
+  sponsored: "You’ve reached your limit for active requests.",
   daily: "You’ve reached your daily request limit. Try again after midnight UTC.",
   follows: "Unfollow another measurement first.",
   forbidden: "You don’t have permission to review requests.",
   conflict: "This request changed. Refresh to see its current status.",
 };
-const unavailable = "Your measurements are temporarily unavailable. Please try again.";
+const unavailable = "Your measurements are unavailable.";
 
 export async function community(
   action: CommunityAction | "list",

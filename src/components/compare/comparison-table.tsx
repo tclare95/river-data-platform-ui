@@ -42,11 +42,7 @@ export function ComparisonTime({
 }) {
   const time = comparisonReadingTime(reading);
   const label =
-    "expected" in reading
-      ? "window end"
-      : "label" in reading
-        ? "provider label"
-        : "observation time";
+    "expected" in reading ? "window end" : "label" in reading ? "source label" : "reading time";
   return (
     <span className="block text-ink-muted">
       <span className="block">
@@ -66,7 +62,7 @@ export function ComparisonValue({ reading, unit }: { reading: ComparisonReading;
   const period = rain && rainfallBounds(rain);
   return (
     <>
-      <span>{value === null ? "Ineligible" : `${value}${unit ? ` ${unit}` : ""}`}</span>
+      <span>{value === null ? "Excluded" : `${value}${unit ? ` ${unit}` : ""}`}</span>
       {rain ? (
         <span className="block text-ink-muted">
           {period ? (
@@ -144,7 +140,7 @@ export function ComparisonTable({
                 {columns.some(({ offset }) => offset)
                   ? "Displayed time"
                   : columns.some(({ rainfall }) => rainfall)
-                    ? "Observation time or rainfall window end / label"
+                    ? "Reading time or rainfall end / label"
                     : "Observed"}
               </th>
               {columns.map(({ id, label, unit, offset }) => (

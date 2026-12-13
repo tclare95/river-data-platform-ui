@@ -100,7 +100,7 @@ export function ObservationTable({
                 Quality
               </th>
               <th scope="col" className="px-4 py-2.5 font-medium">
-                Stored by RDP
+                Saved
               </th>
               <th scope="col" className="px-4 py-2.5 text-right font-medium">
                 Revision

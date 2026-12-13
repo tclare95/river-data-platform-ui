@@ -86,6 +86,13 @@
   z-index: 10;
 }
 
+/* Expanded map credits can wrap to two lines below a mobile panel. */
+@media (width < 48rem) {
+  .explorer-workspace:has(.maplibregl-compact-show) :is(.explorer-panel, .explorer-station-panel) {
+    bottom: 4rem;
+  }
+}
+
 .explorer-panel {
   max-height: 48%;
 }

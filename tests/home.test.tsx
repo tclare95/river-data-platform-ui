@@ -93,13 +93,13 @@ describe("home page", () => {
 
   it("labels fixture data and distinguishes every latest state", async () => {
     const section = await renderHome();
-    expect(within(section).getByRole("note")).toHaveTextContent("not real observations");
+    expect(within(section).getByRole("note")).toHaveTextContent("No live readings");
     expect(row("Colwick", "Water level")).toHaveTextContent(/mASD at/);
-    expect(row("Colwick", "Water level")).not.toHaveTextContent("Not recent");
-    expect(row("Kegworth", "Water level")).toHaveTextContent("No observations collected");
+    expect(row("Colwick", "Water level")).not.toHaveTextContent("Stale");
+    expect(row("Kegworth", "Water level")).toHaveTextContent("No readings yet");
     expect(row("Kegworth", "Water level").textContent).not.toMatch(READING);
-    expect(row("Shardlow", "Flow")).toHaveTextContent("Not recent");
-    expect(row("Shardlow", "Water level")).not.toHaveTextContent("Not recent");
+    expect(row("Shardlow", "Flow")).toHaveTextContent("Stale");
+    expect(row("Shardlow", "Water level")).not.toHaveTextContent("Stale");
     // A period total states its period; it is never phrased as a reading "at" a time.
     expect(row("Stone", "Rainfall")).toHaveTextContent(/mm in the 15 minutes to/);
     expect(row("Stone", "Rainfall")).not.toHaveTextContent(/mm at/);
@@ -138,9 +138,7 @@ describe("home page", () => {
       throw new RdpError("CONFIGURATION_ERROR");
     };
     const section = await renderHome();
-    expect(within(section).getByRole("alert")).toHaveTextContent(
-      "Measurements are unavailable right now",
-    );
+    expect(within(section).getByRole("alert")).toHaveTextContent("Measurements unavailable");
     expect(section.textContent).not.toMatch(READING);
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.getByRole("region", { name: "River map" })).toBeInTheDocument();
@@ -168,7 +166,7 @@ describe("home page", () => {
     });
     getClient = () => client;
     const section = await renderHome();
-    expect(section).toHaveTextContent("No measurements to show yet");
+    expect(section).toHaveTextContent("No measurements yet");
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.getByRole("region", { name: "River map" })).toBeInTheDocument();
   });

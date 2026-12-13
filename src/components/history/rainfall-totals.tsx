@@ -80,14 +80,14 @@ export function RainfallTotalsNote({
   if (mode !== "daily" && !indicative && !partial && !unavailable) return null;
   return (
     <p className="text-sm text-ink-muted">
-      {mode === "daily"
-        ? "Daily totals use midnight UTC in source time. The chart range can cut the first or last day short. "
-        : ""}
-      {indicative
-        ? "Indicative totals group provider labels where interval timing is unverified. "
-        : ""}
-      {partial ? "Outlined marks show partial totals. " : ""}
-      {unavailable ? "Gaps show unavailable totals." : ""}
+      {[
+        mode === "daily" && "Days start at midnight UTC",
+        indicative && "Indicative · timing unverified",
+        partial && "Outline · partial total",
+        unavailable && "Gap · unavailable",
+      ]
+        .filter(Boolean)
+        .join(". ")}
     </p>
   );
 }

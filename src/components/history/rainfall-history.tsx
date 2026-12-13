@@ -83,7 +83,7 @@ export function RainfallBars({
     const middle = (left + right) / 2;
     const sourceTiming = period
       ? `${formatTime(period[0])} to ${formatTime(period[1])}`
-      : `${formatTime(row.label)} (provider label, timing unverified)`;
+      : `${formatTime(row.label)} (source label, timing unverified)`;
     const timing = offset === 0 ? sourceTiming : `Original ${sourceTiming}`;
     if (row.totalMm === null) {
       return (
@@ -93,7 +93,7 @@ export function RainfallBars({
           stroke="var(--color-danger)"
           fill="none"
         >
-          <title>{timing} · Ineligible</title>
+          <title>{timing} · Excluded</title>
         </path>
       );
     }
@@ -219,9 +219,9 @@ function RainfallChart({
       </div>
       {mode === "native" ? (
         <p className="text-sm text-ink-muted">
-          Baseline marks show 0 mm. Gaps indicate missing readings.
-          {ineligible ? " Crosses mark ineligible readings." : ""}
-          {unverified ? " Grey marks use provider labels where interval timing is unverified." : ""}
+          Baseline · 0 mm. Gaps · missing readings.
+          {ineligible ? " × · excluded readings." : ""}
+          {unverified ? " Grey · timing unverified." : ""}
         </p>
       ) : (
         <RainfallTotalsNote mode={mode} totals={totals} />
@@ -263,7 +263,7 @@ function RainfallTable({
           <thead className="border-b border-line text-ink-muted">
             <tr>
               <th scope="col" className="px-4 py-2.5 font-medium">
-                Interval or provider label
+                Interval or source label
               </th>
               <th scope="col" className="px-4 py-2.5 text-right font-medium">
                 Rainfall (mm)
@@ -310,7 +310,7 @@ function RainfallTable({
                     )}
                   </th>
                   <td className="px-4 py-2 text-right">
-                    {row.totalMm === null ? "Ineligible" : String(row.totalMm)}
+                    {row.totalMm === null ? "Excluded" : String(row.totalMm)}
                   </td>
                   <td className="px-4 py-2">
                     {(row.ineligibleReason && INELIGIBLE_REASON[row.ineligibleReason]) ||
@@ -367,14 +367,14 @@ export function RainfallHistory({ history, span }: { history: History; span: str
   const gaps = useMemo(() => missingLabels(history), [history]);
   const absent = gaps.reduce((count, gap) => count + gap.count, 0);
   const ineligible = intervals.filter((row) => row.totalMm === null).length;
-  const counts = `${absent.toLocaleString("en-GB")} missing · ${ineligible.toLocaleString("en-GB")} ineligible`;
+  const counts = `${absent.toLocaleString("en-GB")} missing · ${ineligible.toLocaleString("en-GB")} excluded`;
 
   return (
     <>
       <div>
         <h3 className="font-semibold">Recent rainfall</h3>
         <p className="mt-1 text-sm text-ink-muted">
-          Windows ending <Time value={history.to} />
+          Ending <Time value={history.to} />
         </p>
         <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {summaries.map((total) => (
@@ -386,11 +386,9 @@ export function RainfallHistory({ history, span }: { history: History; span: str
             </div>
           ))}
         </dl>
-        {summaries.some((total) => total.basis === "indicative") ? (
-          <p className="mt-2 text-sm text-ink-muted">
-            Indicative totals group provider labels where interval timing is unverified.
-          </p>
-        ) : null}
+        <a className="link text-sm" href="/about#rainfall">
+          How totals are calculated
+        </a>
       </div>
 
       <RainfallModeControl mode={mode} onChange={setMode} />
@@ -409,9 +407,7 @@ export function RainfallHistory({ history, span }: { history: History; span: str
       ) : (
         <EmptyState
           title={
-            mode === "native"
-              ? `No readings in the last ${span}`
-              : "Rainfall totals unavailable for this view"
+            mode === "native" ? `No readings in the last ${span}` : "Rainfall totals unavailable"
           }
         />
       )}

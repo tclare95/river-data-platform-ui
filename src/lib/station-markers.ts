@@ -10,9 +10,9 @@ export const measurementTypes = {
 } as const;
 
 export const stationAvailability = {
-  published: "Published by RDP",
-  discoverable: "Discoverable only",
-  unknown: "Publication unknown",
+  published: "Published",
+  discoverable: "No published data",
+  unknown: "Availability unknown",
 } as const;
 
 type MeasurementType = keyof typeof measurementTypes;
