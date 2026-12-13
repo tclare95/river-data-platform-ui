@@ -164,13 +164,13 @@ export function useInventoryMarkers(
 }
 
 const freshnessLabels = {
-  fresh: "Current inventory",
-  stale: "Stale inventory",
-  expired: "Inventory expired",
-  unavailable: "Inventory unavailable",
-  failed: "Inventory unavailable",
-  not_integrated: "Inventory not yet supported",
-  unknown: "Inventory coverage unknown",
+  fresh: "Current",
+  stale: "Out of date",
+  expired: "Expired",
+  unavailable: "Unavailable",
+  failed: "Unavailable",
+  not_integrated: "Not supported",
+  unknown: "Coverage unknown",
 };
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -202,27 +202,26 @@ export function InventoryPanel({
     }
   }, [browse]);
 
-  if (view.status === "moving")
-    return <p className="text-ink-muted">Provider stations update when the map stops moving.</p>;
+  if (view.status === "moving") return null;
   if (view.status === "zoom")
     return (
       <p role="status" className="text-sm text-ink-muted">
-        Zoom in to discover provider stations.
+        Zoom in for more stations
       </p>
     );
   if (view.status === "outside")
     return (
       <p role="status" className="text-sm text-ink-muted">
-        This map area is outside the Great Britain inventory search area.
+        Outside Great Britain’s station coverage
       </p>
     );
   if (view.status === "loading")
-    return <LoadingState label="Finding provider stations" lines={1} className="py-2" />;
+    return <LoadingState label="Finding stations" lines={1} className="py-2" />;
   if (view.status === "unavailable")
     return (
       <ErrorState
-        title="Provider inventory unavailable"
-        action={<Button onClick={retry}>Retry station discovery</Button>}
+        title="Station search unavailable"
+        action={<Button onClick={retry}>Retry</Button>}
       />
     );
   if (view.status !== "ready") return null;
@@ -231,21 +230,18 @@ export function InventoryPanel({
   return (
     <div className="space-y-2 text-sm">
       {stations.length === 0 ? (
-        <EmptyState title="No stations from available inventories in this map area" />
+        <EmptyState title="No stations found in this area" />
       ) : visibleStations.length === 0 ? (
-        <EmptyState title="No provider stations match the map filters" />
+        <EmptyState title="No stations match these filters" />
       ) : (
         <>
           <p role="status">
-            {visibleStations.length} provider{" "}
-            {visibleStations.length === 1 ? "station matches" : "stations match"} in this map area.
+            {visibleStations.length} {visibleStations.length === 1 ? "station" : "stations"} in view
           </p>
           <details ref={list}>
-            <summary className="cursor-pointer py-2 underline">
-              Browse stations in this map area
-            </summary>
+            <summary className="cursor-pointer py-2 underline">Browse stations</summary>
             <label className="flex flex-col gap-1">
-              Provider station
+              <span className="sr-only">Station in view</span>
               <select
                 ref={picker}
                 className="min-h-11 w-full rounded-md border border-line-input bg-surface px-2"
@@ -273,10 +269,12 @@ export function InventoryPanel({
           </details>
         </>
       )}
-      {truncated ? <p>Results are limited. Zoom in to see more stations.</p> : null}
+      {truncated ? <p>Partial results · Zoom in for more stations</p> : null}
       <details className="text-ink-muted">
-        <summary className="cursor-pointer py-2 underline">Provider inventory coverage</summary>
-        <p>The inventory covers part of Great Britain’s monitoring network.</p>
+        <summary className="cursor-pointer py-2 underline">Data coverage</summary>
+        <a className="link" href="/about#coverage">
+          Station coverage
+        </a>
         <ul className="mt-1 space-y-1">
           {coverage.map((entry) => (
             <li key={entry.providerId}>
@@ -287,7 +285,7 @@ export function InventoryPanel({
               {entry.unpositioned
                 ? ` · ${entry.unpositioned} stations lack verified positions`
                 : null}
-              {entry.measureDetailPartial ? " · Measurement listings are incomplete" : null}
+              {entry.measureDetailPartial ? " · Partial measurement list" : null}
             </li>
           ))}
         </ul>
@@ -300,9 +298,7 @@ export function InventoryPanel({
           status === "failed" ||
           status === "unknown",
       ) ? (
-        <p className="text-ink-muted">
-          Some provider inventories are out of date or unavailable. See coverage for details.
-        </p>
+        <p className="text-ink-muted">Some station details are outdated or unavailable.</p>
       ) : null}
       {coverage.map(
         (entry) =>

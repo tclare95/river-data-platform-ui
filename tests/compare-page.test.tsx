@@ -91,7 +91,7 @@ describe("compare page", () => {
     const form = screen.getByRole("form", { name: "Choose measurements" });
     expect(form).toHaveAttribute("method", "get");
     expect(form).toHaveAttribute("action", "/compare");
-    expect(screen.getByRole("note")).toHaveTextContent("Sample data for development");
+    expect(screen.getByRole("note")).toHaveTextContent("Sample data");
     expect(screen.queryByRole("region", { name: "History" })).toBeNull();
   });
 
@@ -189,12 +189,12 @@ describe("compare page", () => {
     expect(
       within(picker).getByRole("option", { name: /Church Wilne.*Needs a third axis/ }),
     ).toBeDisabled();
-    expect(picker).toHaveAccessibleDescription(/two axes.*level datum/);
+    expect(picker).toHaveAccessibleDescription(/Two axes.*level datum/);
 
     cleanup();
     transport.mockClear();
     await renderCompare({ ...pair, c: "ea-church-wilne-level" });
-    expect(screen.getByRole("alert")).toHaveTextContent(/more than two separate axes/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Only two axes fit/);
     expect(screen.getByRole("link", { name: /^Remove Church Wilne/ })).toHaveAttribute(
       "href",
       "/compare?a=ea-colwick-level&b=ea-shardlow-level&range=7d",
@@ -219,7 +219,7 @@ describe("compare page", () => {
     const view = historyRegion.getByRole("combobox", { name: "Rainfall view" });
     expect(view).toHaveValue("hourly");
     expect(historyRegion.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
-      /Colwick water level, Left axis · Change from baseline \(m\).*Stone rainfall \(−1 h\), Right axis · mm/,
+      /Colwick water level, Left axis · Change from start \(m\).*Stone rainfall \(−1 h\), Right axis · mm/,
     );
     const user = userEvent.setup();
     await user.selectOptions(view, "native");
@@ -265,10 +265,10 @@ describe("compare page", () => {
     });
     expect(screen.getByText("Shardlow flow: no readings in the displayed window")).toBeVisible();
     expect(screen.getByRole("group", { name: /^Shared timeline/ })).toBeVisible();
-    await userEvent.click(screen.getByText("Coverage", { selector: "summary" }));
+    await userEvent.click(screen.getByText("Data coverage", { selector: "summary" }));
     expect(
-      screen.getByText("Coverage", { selector: "summary" }).closest("details"),
-    ).toHaveTextContent("This record hasn’t been verified as complete.");
+      screen.getByText("Data coverage", { selector: "summary" }).closest("details"),
+    ).toHaveTextContent("Coverage unverified");
   });
 
   it("draws level and flow on one timeline and preserves the range links", async () => {
@@ -299,7 +299,7 @@ describe("compare page", () => {
     );
     await renderCompare({ a: "ea-shardlow-level", b: "ea-shardlow-flow" });
     const user = userEvent.setup();
-    await user.click(screen.getByText("Time shifts"));
+    await user.click(screen.getByText("Time offsets"));
     const controls = screen.getByRole("group", { name: "Shardlow water level" });
     const offset = within(controls).getByRole("spinbutton", { name: "Offset (minutes)" });
     await user.clear(offset);
@@ -311,8 +311,8 @@ describe("compare page", () => {
     await act(async () => inspector.focus());
     const tooltip = await within(chart).findByRole("status");
     expect(tooltip).toHaveTextContent("Displayed time 18 Nov, 11:00:00");
-    expect(tooltip).toHaveTextContent("Original observation time 18 Nov, 12:00");
-    expect(tooltip).toHaveTextContent("Displayed observation time 18 Nov, 11:00");
+    expect(tooltip).toHaveTextContent("Original reading time 18 Nov, 12:00");
+    expect(tooltip).toHaveTextContent("Displayed reading time 18 Nov, 11:00");
     expect(tooltip).not.toHaveTextContent("Shardlow flow");
     fireEvent.keyDown(inspector, { key: "ArrowRight" });
     expect(await within(tooltip).findByText("Shardlow flow")).toBeVisible();
@@ -348,15 +348,15 @@ describe("compare page", () => {
     await user.selectOptions(view, "baseline");
     const chart = within(screen.getByRole("group", { name: /^Shared timeline/ }));
     const colwick = screen.getByRole("link", { name: "Colwick water level (+30 min)" });
-    const baseline = within(colwick.closest("li")!).getByText(/Baseline observed/);
-    expect(baseline).toHaveTextContent("Baseline observed 18 Nov, 11:30:00");
+    const baseline = within(colwick.closest("li")!).getByText(/First reading/);
+    expect(baseline).toHaveTextContent("First reading 18 Nov, 11:30:00");
     expect(baseline).toHaveTextContent("Displayed 18 Nov, 12:00:00");
     expect(screen.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
-      /Y axis · Change from baseline \(m\)/,
+      /Y axis · Change from start \(m\)/,
     );
 
     await user.selectOptions(view, "normalised");
-    expect(screen.getByText("Normalisation needs a varying level.")).toBeVisible();
+    expect(screen.getByText("Constant level · no relative range")).toBeVisible();
     const params = new URLSearchParams(location.search);
     expect(params.get("level")).toBe("normalised");
     expect(params.get("oa")).toBe("30");
@@ -367,7 +367,7 @@ describe("compare page", () => {
     fireEvent.keyDown(inspector, { key: "ArrowRight" });
     fireEvent.keyDown(inspector, { key: "ArrowRight" });
     expect(await chart.findByRole("status")).toHaveTextContent("Observed value 4 mASD");
-    expect(chart.getByRole("status")).toHaveTextContent("Normalised level 1 (unitless)");
+    expect(chart.getByRole("status")).toHaveTextContent("Relative level 1 (unitless)");
     await user.click(screen.getByText(/Compared readings table/, { selector: "summary" }));
     expect(within(screen.getByRole("table")).getByText("-1")).toBeVisible();
 
@@ -466,9 +466,9 @@ describe("compare page", () => {
     expect(bar.tagName).toBe("rect");
     expect(Number(bar.getAttribute("width"))).toBeGreaterThan(0);
     expect(
-      within(chart).getByText(/12:45 \(provider label, timing unverified\)/).parentElement?.tagName,
+      within(chart).getByText(/12:45 \(source label, timing unverified\)/).parentElement?.tagName,
     ).toBe("line");
-    expect(within(chart).getByText(/ · Ineligible/).parentElement?.tagName).toBe("path");
+    expect(within(chart).getByText(/ · Excluded/).parentElement?.tagName).toBe("path");
     expect(within(chart).queryByText(/18 Nov, 12:15 to 18 Nov, 12:30/)).toBeNull();
     const levelPath = chart.querySelector('path.recharts-line-curve[stroke="var(--color-accent)"]');
     expect(levelPath?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
@@ -478,7 +478,7 @@ describe("compare page", () => {
     await act(async () => inspector.focus());
     expect(inspector).toHaveFocus();
     expect(await within(chart).findByText("1.25 mm")).toBeVisible();
-    expect(within(chart).getByText(/Provider label/)).toHaveTextContent("18 Nov, 12:00");
+    expect(within(chart).getByText(/Source label/)).toHaveTextContent("18 Nov, 12:00");
     expect(within(chart).getByText(/18 Nov, 11:52:30/)).toBeVisible();
     expect(within(chart).getByRole("status")).not.toHaveTextContent("Colwick water level");
     fireEvent.keyDown(inspector, { key: "ArrowRight" });
@@ -500,7 +500,7 @@ describe("compare page", () => {
     const clientX = Number(bar.getAttribute("x")) + Number(bar.getAttribute("width")) / 2;
     fireEvent.mouseMove(surface, { clientX, clientY: 120 });
     expect(await within(chart).findByText("1.25 mm")).toBeVisible();
-    const mark = within(chart).getByText(/ · Ineligible/).parentElement!;
+    const mark = within(chart).getByText(/ · Excluded/).parentElement!;
     const lastX = Number(mark.getAttribute("d")!.split(" ")[1]) + 5;
     fireEvent.touchMove(surface, { touches: [{ clientX: lastX, clientY: 120 }] });
     expect(await within(chart).findByText("Suspect quality")).toBeVisible();
@@ -555,7 +555,7 @@ describe("compare page", () => {
     await renderCompare({ a: "ea-shardlow-level", b: "ea-shardlow-flow" });
     const history = screen.getByRole("region", { name: "History" });
     expect(await within(history).findByRole("alert")).toHaveTextContent(
-      "Shardlow flow: history unavailable right now",
+      "Shardlow flow: history unavailable",
     );
     const chart = within(history).getByRole("group", { name: /^Shared timeline/ });
     expect(chart).toHaveAccessibleName(/Shardlow water level/);
@@ -588,7 +588,7 @@ describe("compare page", () => {
     for (const b of ["ea-unknown-level", "../secret", ["ea-shardlow-flow", "ea-colwick-level"]]) {
       await renderCompare({ a: "ea-shardlow-level", b });
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "One of those measurements isn’t available to compare.",
+        "Measurement unavailable. Choose another.",
       );
       expect(screen.queryByRole("region", { name: "History" })).toBeNull();
       cleanup();
@@ -600,7 +600,7 @@ describe("compare page", () => {
       throw new RdpError("STORAGE_UNAVAILABLE", 503);
     });
     await renderCompare({ a: "ea-shardlow-level", b: "ea-shardlow-flow" });
-    expect(screen.getByRole("alert")).toHaveTextContent("Measurements are unavailable right now");
+    expect(screen.getByRole("alert")).toHaveTextContent("Measurements unavailable");
     expect(document.body).not.toHaveTextContent(/STORAGE_UNAVAILABLE|503/);
   });
 

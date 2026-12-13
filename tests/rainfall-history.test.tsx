@@ -69,22 +69,22 @@ const history: History = {
 it("uses physical bounds for bars and only the label for unverified timing", async () => {
   render(<RainfallHistory history={history} span="7 days" />);
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rainfall view" }), "native");
-  const chart = screen.getByRole("img", { name: /1 missing · 1 ineligible/ });
+  const chart = screen.getByRole("img", { name: /1 missing · 1 excluded/ });
   const bar = within(chart).getByText(/19 Nov, 23:45 to 20 Nov, 00:00 · 0\.0125 mm/).parentElement!;
   expect(bar.tagName).toBe("rect");
   expect(Number(bar.getAttribute("width"))).toBeGreaterThan(0);
   const unverified = within(chart).getByText(
-    /00:45 \(provider label, timing unverified\) · 0\.25 mm/,
+    /00:45 \(source label, timing unverified\) · 0\.25 mm/,
   ).parentElement!;
   expect(unverified.tagName).toBe("line");
   expect(unverified.getAttribute("x1")).toBe(unverified.getAttribute("x2"));
   expect(within(chart).getByText(/ · 0 mm/).parentElement?.tagName).toBe("line");
-  expect(within(chart).getByText(/ · Ineligible/).parentElement?.tagName).toBe("path");
+  expect(within(chart).getByText(/ · Excluded/).parentElement?.tagName).toBe("path");
   expect(chart).not.toHaveTextContent("00:30");
 
   await userEvent.click(screen.getByText("Readings table (4)"));
   const table = screen.getByRole("table", { name: /^Rainfall readings in mm/ });
-  expect(within(table).getByText("Ineligible")).toBeVisible();
+  expect(within(table).getByText("Excluded")).toBeVisible();
   expect(within(table).getByText("Suspect quality")).toBeVisible();
   expect(
     within(table).getByText("Timing unverified").closest("tr")?.querySelectorAll("time"),

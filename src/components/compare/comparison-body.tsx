@@ -102,7 +102,7 @@ function SeriesStatus({
   const { measurement, result } = side;
   const label = title(measurement);
   if (result.status === "unavailable") {
-    return <ErrorState title={`${label}: history unavailable right now`} />;
+    return <ErrorState title={`${label}: history unavailable`} />;
   }
   if (result.status === "too_large") {
     return (
@@ -112,7 +112,7 @@ function SeriesStatus({
     );
   }
   if (result.status === "deferred") {
-    return <EmptyState title={`${label}: history isn’t charted yet`} />;
+    return <EmptyState title={`${label}: chart unavailable`} />;
   }
   if ("intervals" in result && mode !== "native") return null;
   if (comparisonReadings(result).length === 0) {
@@ -132,8 +132,8 @@ function SeriesStatus({
   const unverified = intervals.filter((row) => row.eligible && !rainfallBounds(row)).length;
   const notes = [
     missing && `${missing.toLocaleString("en-GB")} missing`,
-    ineligible && `${ineligible.toLocaleString("en-GB")} ineligible (×)`,
-    unverified && `${unverified.toLocaleString("en-GB")} with timing unverified (provider labels)`,
+    ineligible && `${ineligible.toLocaleString("en-GB")} excluded (×)`,
+    unverified && `${unverified.toLocaleString("en-GB")} with unverified timing`,
   ].filter(Boolean);
   return notes.length ? (
     <p className="text-sm text-ink-muted">
@@ -223,9 +223,10 @@ export function ComparisonBody({
           </label>
           {levelView === "normalised" ? (
             <p className="mt-1 text-sm text-ink-muted">
-              Each gauge is scaled to its own observed range in this window. Use this view to
-              compare the shape of level changes. The scale cannot establish equivalent flow,
-              channel conditions or navigability.
+              0 = gauge minimum · 1 = gauge maximum for this period.{" "}
+              <a href="/about#comparison" className="link">
+                How it works
+              </a>
             </p>
           ) : null}
         </div>
@@ -239,11 +240,13 @@ export function ComparisonBody({
       {sides.some(({ result }) => result.status === "ok") ? (
         <details>
           <summary className="cursor-pointer py-2 text-sm font-medium text-accent">
-            Time shifts
+            Time offsets
           </summary>
           <p className="mb-3 text-sm text-ink-muted">
-            Positive offsets move readings later and negative offsets move them earlier. Limit 24
-            hours in either direction.
+            Positive offsets move readings later, negative earlier (±24 h).{" "}
+            <a className="link" href="/about#offsets">
+              How offsets work
+            </a>
           </p>
           <div className="flex flex-wrap gap-4">
             {sides.map(({ measurement, result }, index) =>
@@ -298,7 +301,7 @@ export function ComparisonBody({
           </details>
           <details>
             <summary className="cursor-pointer py-2 text-sm font-medium text-accent">
-              Coverage
+              Data coverage
             </summary>
             <div className="space-y-3">
               {sides.map(({ measurement, result }, index) =>
@@ -306,7 +309,7 @@ export function ComparisonBody({
                   <div key={measurement.measurementId}>
                     <p className="text-sm font-medium">{title(measurement)}</p>
                     {offsets[index] !== 0 ? (
-                      <p className="text-sm text-ink-muted">Source coverage times</p>
+                      <p className="text-sm text-ink-muted">Original times</p>
                     ) : null}
                     <CoverageNote coverage={result.coverage} />
                     <p className="text-sm text-ink-muted">

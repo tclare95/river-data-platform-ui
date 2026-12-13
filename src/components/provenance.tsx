@@ -5,7 +5,7 @@ import type { PublicMeasurement } from "@/lib/rdp/public";
 export function FixtureNote({ className }: { className?: string }) {
   return (
     <p role="note" className={cx("text-sm text-ink-muted", className)}>
-      Sample data for development. These are not real observations.
+      Sample data · No live readings
     </p>
   );
 }

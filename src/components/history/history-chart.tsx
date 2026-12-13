@@ -47,7 +47,7 @@ const DAILY_TICKS_MAX_MS = 8 * DAY_MS;
 
 const GAP_REASON: Record<KnownGapReason, string> = {
   not_collected: "not collected",
-  legacy_unrecoverable: "unrecoverable from the legacy archive",
+  legacy_unrecoverable: "unrecoverable from earlier records",
   source_outage: "source outage",
 };
 

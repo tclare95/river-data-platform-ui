@@ -84,7 +84,7 @@ function InlineHistory({
   if (result === "unavailable") {
     return (
       <ErrorState
-        title="Comparison history unavailable right now"
+        title="Comparison unavailable"
         action={
           <Button
             onClick={() => {
@@ -92,7 +92,7 @@ function InlineHistory({
               setAttempt((current) => current + 1);
             }}
           >
-            Try again
+            Retry
           </Button>
         }
       />

@@ -77,8 +77,8 @@ describe("measurement history on the detail page", () => {
     const count = Number(summary.textContent!.replace(/\D/g, ""));
     expect(count).toBeGreaterThan(2000);
     expect(count).toBeLessThan(30 * 96);
-    expect(history).toHaveTextContent(/Readings are missing in \d+ places/);
-    expect(history).toHaveTextContent("This record hasn’t been verified as complete.");
+    expect(history).toHaveTextContent(/\d+ gaps in readings/);
+    expect(history).toHaveTextContent("Coverage unverified");
     expect(history).not.toHaveTextContent(/verified complete for this period/);
     expect(history).toHaveTextContent(/Retrieved/);
     expect(document.getElementById("history-status")).toHaveTextContent(
@@ -88,7 +88,7 @@ describe("measurement history on the detail page", () => {
 
   it("links to a comparison with another measurement at the station", async () => {
     await renderDetail("ea-shardlow-level", "30d");
-    expect(screen.getByRole("link", { name: "Compare with another measurement" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Compare" })).toHaveAttribute(
       "href",
       "/compare?a=ea-shardlow-level&b=ea-shardlow-flow&range=30d",
     );
@@ -112,10 +112,10 @@ describe("measurement history on the detail page", () => {
     );
     const history = await renderDetail("ea-shardlow-level", "30d");
     const alert = await within(history).findByRole("alert");
-    expect(alert).toHaveTextContent("History unavailable right now");
+    expect(alert).toHaveTextContent("History unavailable");
     expect(within(history).queryByRole("img")).toBeNull();
     expect(within(history).queryByRole("table")).toBeNull();
-    expect(within(history).getByRole("link", { name: "Try again" })).toHaveAttribute(
+    expect(within(history).getByRole("link", { name: "Retry" })).toHaveAttribute(
       "href",
       "/measurements/ea-shardlow-level?range=30d",
     );
@@ -134,7 +134,7 @@ describe("measurement history on the detail page", () => {
       }),
     );
     const history = await renderDetail("ea-shardlow-level");
-    expect(await within(history).findByText("Too many readings to show for 7 days")).toBeVisible();
+    expect(await within(history).findByText("Too many readings for 7 days")).toBeVisible();
     expect(within(history).queryByRole("img")).toBeNull();
   });
 
@@ -149,7 +149,7 @@ describe("measurement history on the detail page", () => {
     expect(
       within(history).getByText("No readings in the last 7 days", { selector: "p.font-medium" }),
     ).toBeVisible();
-    expect(history).toHaveTextContent("This record hasn’t been verified as complete.");
+    expect(history).toHaveTextContent("Coverage unverified");
   });
 
   it("lists known gaps by reason for partial coverage", async () => {
@@ -173,7 +173,7 @@ describe("measurement history on the detail page", () => {
     );
     const history = await renderDetail("ea-shardlow-level");
     await within(history).findByRole("img");
-    expect(history).toHaveTextContent("Part of this period has no data.");
+    expect(history).toHaveTextContent("Partial coverage");
     expect(within(history).getByText(/^Source outage:/)).toBeVisible();
   });
 
@@ -185,9 +185,7 @@ describe("measurement history on the detail page", () => {
       })),
     );
     const history = await renderDetail("ea-shardlow-level");
-    expect(
-      await within(history).findByText("Coverage verified complete for this period."),
-    ).toBeVisible();
+    expect(await within(history).findByText("Complete coverage")).toBeVisible();
   });
 
   it("shows original readings in the table: negative values, corrections and storage time", async () => {
@@ -208,7 +206,7 @@ describe("measurement history on the detail page", () => {
     expect(newest).toHaveTextContent("-0.125");
     expect(newest).toHaveTextContent("3 (corrected)");
     expect(within(table).getByRole("columnheader", { name: "Water level (mASD)" })).toBeVisible();
-    expect(within(table).getByRole("columnheader", { name: "Stored by RDP" })).toBeVisible();
+    expect(within(table).getByRole("columnheader", { name: "Saved" })).toBeVisible();
     expect(within(history).getByText(/^Readings 1–100 of /)).toHaveAttribute("role", "status");
     await userEvent.click(within(history).getByRole("button", { name: "Older" }));
     expect(within(history).getByText(/^Readings 101–200 of /)).toBeVisible();
@@ -272,7 +270,7 @@ describe("measurement history on the detail page", () => {
       "Previous 7 days",
     ]) {
       expect(within(history).getByText(label).parentElement).toHaveTextContent(
-        /\d+\/\d+ expected intervals/,
+        /\d+\/\d+ verified intervals/,
       );
     }
     await userEvent.click(within(history).getByText("Totals table"));

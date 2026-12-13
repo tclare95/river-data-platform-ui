@@ -3,7 +3,6 @@ import Link from "next/link";
 import { useId, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/button";
 import { LatestLine } from "@/components/latest-reading";
-import { EmptyState } from "@/components/states";
 import { measurementPath } from "@/lib/labels";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 import { ObservationSummaryDisclosure } from "./observation-summary-disclosure";
@@ -23,7 +22,6 @@ export function StationSelection({
   name,
   river,
   measures,
-  discoverable,
   headingRef,
   collapsed,
   onToggle,
@@ -36,7 +34,6 @@ export function StationSelection({
   name: string;
   river?: string | null;
   measures: StationMeasure[];
-  discoverable?: boolean;
   headingRef: Ref<HTMLHeadingElement>;
   collapsed: boolean;
   onToggle: () => void;
@@ -75,12 +72,6 @@ export function StationSelection({
         hidden={collapsed}
         className="min-h-0 overflow-y-auto overscroll-contain border-t border-line"
       >
-        {discoverable && (
-          <EmptyState
-            title="Observations are currently unavailable in RDP."
-            className="m-2 border-0 px-2 py-1 sm:px-2"
-          />
-        )}
         {summary && <div className="border-b border-line px-3 py-2">{summary}</div>}
         {measures.length ? (
           <ul className="divide-y divide-line">
@@ -122,9 +113,7 @@ export function StationSelection({
             )}
           </ul>
         ) : (
-          <p className="px-3 py-2 text-ink-muted">
-            Measurement types are unavailable for this station.
-          </p>
+          <p className="px-3 py-2 text-ink-muted">Measurement types unavailable</p>
         )}
         <div className="space-y-2 border-t border-line px-3 py-2">{children}</div>
       </div>

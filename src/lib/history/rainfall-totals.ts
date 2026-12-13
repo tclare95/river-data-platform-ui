@@ -18,7 +18,7 @@ const WINDOW_LABELS = {
 };
 
 export const RAINFALL_MODES = {
-  native: "Native interval totals",
+  native: "Interval totals",
   hourly: "Hourly totals",
   daily: "Daily totals",
   "6h": "Rolling 6-hour total",
@@ -27,7 +27,7 @@ export const RAINFALL_MODES = {
   "48h": "Rolling 48-hour total",
   "72h": "Rolling 72-hour total",
   "7d": "Rolling 7-day total",
-  cumulative: "Cumulative since chart start",
+  cumulative: "Total since chart start",
 } as const;
 
 export type RainfallMode = keyof typeof RAINFALL_MODES;
@@ -178,7 +178,7 @@ export function rainfallTotalCoverage(total: RainfallTotal) {
   if (total.basis === "indicative") {
     return `${status}Indicative · ${total.used}/${total.expected} expected labels`;
   }
-  return `${status}${total.used}/${total.expected} expected intervals with verified timing`;
+  return `${status}${total.used}/${total.expected} verified intervals`;
 }
 
 const depth = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 7 });

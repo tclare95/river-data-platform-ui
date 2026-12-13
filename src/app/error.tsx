@@ -14,8 +14,8 @@ export default function ErrorPage({ reset }: ErrorPageProps) {
   return (
     <PageMain>
       <ErrorState
-        title="This page could not be loaded"
-        action={<Button onClick={() => reset()}>Try again</Button>}
+        title="Page unavailable"
+        action={<Button onClick={() => reset()}>Retry</Button>}
       />
     </PageMain>
   );

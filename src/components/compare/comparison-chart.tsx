@@ -136,9 +136,9 @@ export function ComparisonChart({
     const axisId = axes.findIndex((group) => group.includes(item));
     const scale =
       item.view === "normalised"
-        ? "Normalised level (0–1, unitless)"
+        ? "Relative level (0–1, unitless)"
         : item.view === "baseline"
-          ? `Change from baseline (${levelChangeUnit(item.unit)})`
+          ? `Change from start (${levelChangeUnit(item.unit)})`
           : [item.unit, datumSummary(item.measurement)].filter(Boolean).join(" · ");
     const axis = `${axisSide(axisId)} · ${scale}`;
     // Transparent hatching keeps overlapping interval bars at their actual bounds.
@@ -209,7 +209,7 @@ export function ComparisonChart({
                   <p className="text-xs text-ink-muted">{axis}</p>
                   {transform?.status === "ok" && transform.baseline ? (
                     <p className="text-xs text-ink-muted">
-                      Baseline observed <InspectionTime value={transform.baseline.observedAt} />
+                      First reading <InspectionTime value={transform.baseline.observedAt} />
                       {offset !== 0 ? (
                         <>
                           {" "}
@@ -221,11 +221,9 @@ export function ComparisonChart({
                       ) : null}
                     </p>
                   ) : transform?.status === "insufficient" ? (
-                    <p className="text-xs text-ink-muted">
-                      Normalisation needs at least two observations.
-                    </p>
+                    <p className="text-xs text-ink-muted">Relative levels need two readings.</p>
                   ) : transform?.status === "constant" ? (
-                    <p className="text-xs text-ink-muted">Normalisation needs a varying level.</p>
+                    <p className="text-xs text-ink-muted">Constant level · no relative range</p>
                   ) : null}
                 </div>
               </li>
@@ -404,7 +402,7 @@ export function ComparisonChart({
                           <ComparisonValue reading={reading} unit={measurement.unit} />
                           {transform?.status === "ok" && "value" in reading ? (
                             <p>
-                              {view === "baseline" ? "Change from baseline" : "Normalised level"}{" "}
+                              {view === "baseline" ? "Change from start" : "Relative level"}{" "}
                               {axisNumber.format(transform.value(reading.value))}
                               {view === "baseline"
                                 ? ` ${levelChangeUnit(measurement.unit)}`
@@ -415,7 +413,7 @@ export function ComparisonChart({
                             <ComparisonTime reading={reading} offset={offset} />
                           ) : "label" in reading && tickKey(reading.label) !== tickKey(row.time) ? (
                             <p className="text-ink-muted">
-                              Provider label <Time value={reading.label} />
+                              Source label <Time value={reading.label} />
                             </p>
                           ) : null}
                         </div>

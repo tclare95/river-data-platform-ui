@@ -151,7 +151,7 @@ export function RainfallMapDetails({
   const { data, limited, requested } = view;
   return (
     <div className="space-y-1" aria-live="polite">
-      <p className="font-semibold">Rainfall accumulation · {RAINFALL_MAP_PERIODS[period].label}</p>
+      <p className="font-semibold">Rainfall · {RAINFALL_MAP_PERIODS[period].label}</p>
       {data && <RainfallWindowLabel window={data.window} />}
       {ids.length === 0 ? (
         <p>{emptyLabel}</p>
@@ -164,16 +164,16 @@ export function RainfallMapDetails({
                 {reading?.status === "total" ? (
                   <RainfallTotalValue total={reading.total} />
                 ) : reading?.status === "missing" ? (
-                  "No observations in this window"
+                  "No readings in this period"
                 ) : reading?.status === "unavailable" ||
                   (data === null && requested.includes(id)) ? (
                   "Rainfall total unavailable"
                 ) : requested.includes(id) ? (
                   "Loading rainfall total…"
                 ) : limited ? (
-                  "Rainfall total is outside the current request limit"
+                  "Gauge outside the four shown"
                 ) : (
-                  "Rainfall total loads when the gauge is in view"
+                  "Move gauge into view for totals"
                 )}
               </li>
             );
