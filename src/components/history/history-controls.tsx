@@ -30,7 +30,7 @@ export function RangeNav({
   prefetch,
   onRangeChange,
 }: {
-  range: HistoryRange;
+  range: HistoryRange | undefined;
 } & (
   | { hrefFor: (range: HistoryRange) => string; prefetch?: false; onRangeChange?: never }
   | { onRangeChange: (range: HistoryRange) => void; hrefFor?: never; prefetch?: never }

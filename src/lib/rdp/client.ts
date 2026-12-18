@@ -1,4 +1,5 @@
 import "server-only";
+import { boundaries, parseAggregate, type AggregateHistory, type Resolution } from "./aggregates";
 import { readInventoryBounds, type InventoryArea } from "../inventory";
 import { DISCOVERY_AREA_PATH, INVENTORY_PAGE_SIZE, parseInventoryPage } from "./inventory";
 import {
@@ -75,6 +76,7 @@ export type RdpClient = {
   getMeasurement(id: string): Promise<Measurement>;
   getLatest(ids: readonly string[]): Promise<LatestBatch>;
   getHealth(id: string): Promise<Health>;
+  getAggregate(id: string, resolution: Resolution): Promise<AggregateHistory>;
   getHistory(id: string, query: HistoryQuery): Promise<HistoryPage>;
   discoverArea(bbox: string, signal?: AbortSignal): Promise<InventoryArea>;
   locateRiver(lon: string, lat: string): Promise<RiverLocation>;
@@ -445,6 +447,26 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     );
   }
 
+  async function getAggregate(id: string, resolution: Resolution) {
+    const measure = await getMeasurement(id);
+    const bounds = boundaries(resolution, now());
+    const query = {
+      resolution,
+      from: new Date(bounds[0]).toISOString(),
+      to: new Date(bounds[bounds.length - 1]).toISOString(),
+    };
+    return call(
+      "/v1/measurements/{id}/observations",
+      {
+        path: `/v1/measurements/${id}/observations`,
+        query,
+        timeoutMs: TIMEOUT_MS.history,
+        maxResponseBytes: 512 * 1024,
+      },
+      (body) => parseAggregate(body, measure, resolution, bounds),
+    );
+  }
+
   async function getHistory(id: string, query: HistoryQuery): Promise<HistoryPage> {
     const from = normaliseTimestamp(query.from);
     const to = normaliseTimestamp(query.to);
@@ -505,6 +527,7 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     getLatest,
     getHealth,
     getHistory,
+    getAggregate,
     discoverArea,
     locateRiver,
     getUpstreamMeasurements,

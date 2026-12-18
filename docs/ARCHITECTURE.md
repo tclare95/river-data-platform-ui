@@ -274,3 +274,12 @@ sites provide context only. The platform owns all spatial and temporal eligibili
 When tracing a selected level station, the catchment panel reads the existing seven-day history
 endpoint at the same exclusive UTC hour and reuses the gap-aware chart. Changing the selection
 cancels the chart read. Forecast services are independent.
+
+## Calendar summaries
+
+Measurement detail links use `?range=hour|day|week|month` for 168 hours, 365 days, 156 Monday weeks or 36 months.
+They request whole elapsed UTC buckets in one signed observations call with `resolution`. The adapter validates the
+series, bounds, counts, unit, datum and rainfall completeness and rejects truncated responses. No summary response
+cache or automatic raw fallback. Fixture mode derives the same views from synthetic samples. Rainfall groups native
+labels, so check the convention column before interpreting a physical period. Existing raw ranges, recent changes and
+comparison retain their separate short windows. Release the RDP read service first.

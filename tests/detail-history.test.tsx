@@ -52,6 +52,30 @@ async function renderDetail(id: string, range?: string) {
 describe("measurement history on the detail page", () => {
   beforeEach(() => useClient(createFixtureTransport(() => NOW)));
 
+  it.each([
+    ["ea-colwick-level", "Observed range and mean"],
+    ["ea-stone-rainfall", "Rainfall totals"],
+  ])("loads one monthly summary for %s", async (id, name) => {
+    const calls: string[] = [];
+    useClient(
+      withHistory((body, q) => {
+        if (q.resolution) calls.push(q.resolution);
+        return body;
+      }),
+    );
+    const region = within(await renderDetail(id, "month"));
+    expect(await region.findByRole("img", { name })).toBeInTheDocument();
+    expect(region.getByText("Period details (36)")).toBeInTheDocument();
+    expect(calls).toEqual(["month"]);
+  });
+
+  it("rejects a truncated summary", async () => {
+    useClient(withHistory((body) => ({ ...body, data: body.data.slice(1) })));
+    expect(
+      await within(await renderDetail("ea-stone-rainfall", "week")).findByRole("alert"),
+    ).toHaveTextContent("Summaries unavailable");
+  });
+
   it("shows recent changes alongside the latest reading and the longer history", async () => {
     await renderDetail("ea-shardlow-level");
     const latest = screen.getByRole("region", { name: "Latest reading" });
