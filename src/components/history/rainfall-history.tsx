@@ -205,6 +205,7 @@ function RainfallChart({
               domain={[0, max || 1]}
               allowDataOverflow
               width="auto"
+              tickFormatter={(value: number) => String(Number(value.toFixed(7)))}
               tick={{ fill: "var(--color-ink-muted)", fontSize: 12 }}
               tickLine={false}
               axisLine={false}

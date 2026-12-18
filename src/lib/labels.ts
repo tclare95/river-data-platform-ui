@@ -47,10 +47,25 @@ const QUALITY_WORD = /^[A-Za-z][A-Za-z -]{0,39}$/;
 
 /**
  * RDP keeps provider quality verbatim: EA gauge readings carry the raw JSON (`"Good"`), rainfall a plain word.
- * Only a single plain word or phrase is shown; anything structured is left out rather than printed as JSON.
+ * Show only the recognised Hydrology rainfall flags from structured historical quality.
  */
 export function qualityLabel(raw: string | null): string | null {
   if (raw === null) return null;
+  if (raw.startsWith("{")) {
+    try {
+      const flags = JSON.parse(raw);
+      if (
+        Object.keys(flags).length === 2 &&
+        flags.completeness === "Complete" &&
+        (flags.quality === "Good" || flags.quality === "Unchecked")
+      ) {
+        return `${flags.quality} · complete interval`;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
   let text: unknown = raw.trim();
   if (typeof text === "string" && text.startsWith('"')) {
     try {
