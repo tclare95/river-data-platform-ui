@@ -9,7 +9,7 @@ export type DiscoveryQuery = { q: string; type: string | null };
 
 export const MAX_QUERY_LENGTH = 100;
 
-function fold(text: string): string {
+export function fold(text: string): string {
   return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
