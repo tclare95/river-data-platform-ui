@@ -39,6 +39,7 @@ export function inventoryViewport([west, south, east, north]: InventoryBounds) {
 
 export type InventoryStation = {
   key: string;
+  stationReference?: string;
   name: string;
   watercourse?: string;
   position: { longitude: number; latitude: number; precisionMetres: number };

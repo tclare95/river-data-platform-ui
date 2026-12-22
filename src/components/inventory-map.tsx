@@ -12,7 +12,7 @@ import type { PublicMeasurement } from "@/lib/rdp/public";
 
 export const INVENTORY_DEBOUNCE_MS = 400;
 
-type InventoryView =
+export type InventoryView =
   | { status: "moving" | "loading" | "zoom" | "outside" | "unavailable" }
   | { status: "ready"; data: InventoryArea };
 
