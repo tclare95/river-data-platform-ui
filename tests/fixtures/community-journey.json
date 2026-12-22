@@ -1,0 +1,324 @@
+[
+  {
+    "step": "unverified request",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "request",
+      "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947"
+    },
+    "status": 403,
+    "response": {
+      "error": "verification"
+    }
+  },
+  {
+    "step": "request",
+    "request": {
+      "subject": "user_requester",
+      "verified": true,
+      "action": "request",
+      "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947"
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "pending",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "join",
+    "request": {
+      "subject": "user_joiner",
+      "verified": true,
+      "action": "request",
+      "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947"
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "pending",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "unauthorised review",
+    "request": {
+      "subject": "user_joiner",
+      "verified": true,
+      "action": "approve",
+      "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947"
+    },
+    "status": 403,
+    "response": {
+      "error": "forbidden"
+    }
+  },
+  {
+    "step": "other account",
+    "request": {
+      "subject": "user_follower",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": null
+    }
+  },
+  {
+    "step": "review queue",
+    "request": {
+      "subject": "user_reviewer",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "pending",
+          "measurementId": null,
+          "reviewIdentity": "environment-agency / 4131-level-stage-i-15_min-mASD"
+        }
+      ]
+    }
+  },
+  {
+    "step": "approve",
+    "request": {
+      "subject": "user_reviewer",
+      "verified": true,
+      "action": "approve",
+      "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947"
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "approved",
+          "measurementId": null,
+          "reviewIdentity": "environment-agency / 4131-level-stage-i-15_min-mASD"
+        }
+      ]
+    }
+  },
+  {
+    "step": "approved",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "approved",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "registered",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "approved",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "selected",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "collecting",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "follow before publication",
+    "request": {
+      "subject": "user_follower",
+      "verified": false,
+      "action": "follow",
+      "key": "ea-willington-level"
+    },
+    "status": 400,
+    "response": {
+      "error": "ineligible"
+    }
+  },
+  {
+    "step": "published",
+    "request": {
+      "subject": "user_joiner",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "published",
+          "measurementId": "ea-willington-level",
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "follow",
+    "request": {
+      "subject": "user_follower",
+      "verified": false,
+      "action": "follow",
+      "key": "ea-willington-level"
+    },
+    "status": 200,
+    "response": {
+      "following": [
+        {
+          "key": "ea-willington-level",
+          "label": "Willington · level (mASD)",
+          "status": "published",
+          "measurementId": "ea-willington-level",
+          "reviewIdentity": null
+        }
+      ],
+      "requests": [],
+      "review": null
+    }
+  },
+  {
+    "step": "withdrawn follow",
+    "request": {
+      "subject": "user_follower",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [
+        {
+          "key": "ea-willington-level",
+          "label": "ea-willington-level",
+          "status": "unavailable",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "requests": [],
+      "review": null
+    }
+  },
+  {
+    "step": "withdrawn request",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "collecting",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
+  },
+  {
+    "step": "unfollow",
+    "request": {
+      "subject": "user_follower",
+      "verified": false,
+      "action": "unfollow",
+      "key": "ea-willington-level"
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": null
+    }
+  }
+]
