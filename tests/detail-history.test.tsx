@@ -69,11 +69,110 @@ describe("measurement history on the detail page", () => {
     expect(calls).toEqual(["month"]);
   });
 
-  it("rejects a truncated summary", async () => {
-    useClient(withHistory((body) => ({ ...body, data: body.data.slice(1) })));
-    expect(
-      await within(await renderDetail("ea-stone-rainfall", "week")).findByRole("alert"),
-    ).toHaveTextContent("Summaries unavailable");
+  const rejects = (code: ConstructorParameters<typeof RdpError>[0], status: number) => () => {
+    throw new RdpError(code, status);
+  };
+  const edited = (edit: (body: Body) => void) => (body: Body) => {
+    edit(body);
+    return body;
+  };
+  it.each<[string, Parameters<typeof withHistory>[0], string]>([
+    ["storage failure", rejects("STORAGE_UNAVAILABLE", 503), "Summaries unavailable"],
+    ["deadline", rejects("QUERY_TIMEOUT", 504), "Summaries unavailable"],
+    ["RDP before resolution existed", rejects("INVALID_QUERY", 400), "Summaries not available yet"],
+    ["dense gauge", rejects("SUMMARY_LIMIT_EXCEEDED", 422), "Too many readings for 3 years"],
+    [
+      "raw page instead of buckets",
+      edited((body) => {
+        body.data = [{ observedAt: "2026-11-01T00:00:00.0000000Z", value: 1 }];
+        delete body.meta.resolution;
+      }),
+      "Summaries unavailable",
+    ],
+    ["truncated buckets", edited((body) => void body.data.shift()), "Summaries unavailable"],
+    ["other datum", edited((body) => void (body.meta.datum = "AOD")), "Summaries unavailable"],
+    [
+      "mean outside the observed range",
+      edited((body) => void (body.data[3].mean = 99)),
+      "Summaries unavailable",
+    ],
+    [
+      "statistics without readings",
+      edited((body) => void (body.data[3].reported = body.data[3].eligible = 0)),
+      "Summaries unavailable",
+    ],
+  ])("shows one clear state and no raw fallback after a %s", async (_case, edit, message) => {
+    const summaries: string[] = [];
+    let longRaw = 0;
+    useClient(
+      withHistory((body, q) => {
+        if (q.resolution) {
+          summaries.push(q.resolution);
+          return edit(body, q);
+        }
+        // Recent changes has its own short raw window.
+        if (Date.parse(q.to) - Date.parse(q.from) > 8 * 86_400_000) longRaw++;
+        return body;
+      }),
+    );
+    const region = within(await renderDetail("ea-colwick-level", "month"));
+    // Shown, and announced through the status region where it is not an alert.
+    expect((await region.findAllByText(new RegExp(`^${message}`)))[0]).toBeInTheDocument();
+    expect(region.queryByRole("img")).not.toBeInTheDocument();
+    expect(region.queryByText("No readings in this range")).not.toBeInTheDocument();
+    expect(region.getByRole("link", { name: "30 days" })).toBeInTheDocument();
+    expect([summaries, longRaw]).toEqual([["month"], 0]);
+  });
+
+  it("rejects a rainfall total for an incomplete period", async () => {
+    useClient(
+      withHistory(
+        edited((body) => {
+          const { expected } = body.data[5];
+          body.data[5].reported = body.data[5].eligible = (expected as number) - 1;
+        }),
+      ),
+    );
+    const region = within(await renderDetail("ea-stone-rainfall", "week"));
+    expect(await region.findByRole("alert")).toHaveTextContent("Summaries unavailable");
+  });
+
+  it("keeps an incomplete rainfall month and reviewed gaps distinct from zero", async () => {
+    useClient(
+      withHistory(
+        edited((body) => {
+          Object.assign(body.data[5], { reported: 0, eligible: 0, totalMm: null });
+          body.data[6].totalMm = 0;
+          body.meta.coverage = {
+            status: "partial",
+            gaps: [{ from: body.data[5].from, to: body.data[5].to, reason: "not_collected" }],
+          };
+        }),
+      ),
+    );
+    const region = within(await renderDetail("ea-stone-rainfall", "month"));
+    expect(await region.findByText("Partial coverage")).toBeInTheDocument();
+    expect(region.getByText(/^Not collected/)).toBeInTheDocument();
+    const rows = region.getAllByRole("row", { hidden: true });
+    expect(rows[6]).toHaveTextContent(/—.*0 \/ \d+$/);
+    expect(rows[7].querySelector("td")).toHaveTextContent(/^0$/);
+  });
+
+  it.each(["ea-colwick-level", "ea-stone-rainfall"])(
+    "renders %s chart tooltips on the server",
+    async (id) => {
+      const region = await renderDetail(id, "month");
+      const chart = await within(region).findByRole("img");
+      // React's server renderer drops a title that has more than one child, which then fails hydration.
+      for (const title of chart.querySelectorAll("title")) expect(title.childNodes).toHaveLength(1);
+      expect(chart.querySelector("title")).toHaveTextContent(/^\d{4}-\d{2}-01 · /);
+    },
+  );
+
+  it("shows no readings only when RDP answered and stored nothing", async () => {
+    const region = within(await renderDetail("ea-kegworth-level", "month"));
+    expect(await region.findByText("No readings in this range")).toBeInTheDocument();
+    expect(region.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows recent changes alongside the latest reading and the longer history", async () => {

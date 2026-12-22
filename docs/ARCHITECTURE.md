@@ -284,4 +284,9 @@ They request whole elapsed UTC buckets in one signed observations call with `res
 series, bounds, counts, unit, datum and rainfall completeness and rejects truncated responses. No summary response
 cache or automatic raw fallback. Fixture mode derives the same views from synthetic samples. Rainfall groups native
 labels, so check the convention column before interpreting a physical period. Existing raw ranges, recent changes and
-comparison retain their separate short windows. Release the RDP read service first.
+comparison retain their separate short windows.
+
+RDP failures, timeouts and invalid responses show as unavailable. A 400 means the RDP read service predates
+`resolution`, and a 422 means the gauge is too dense for the range. Neither shows as no readings.
+Release the RDP read service to production before merging this UI, because a merge deploys production. Roll back
+the UI first. See RDP's [rollout and measurements](https://github.com/tclare95/river-data-platform/blob/main/docs/HISTORY-AGGREGATION.md#rollout-and-rollback).

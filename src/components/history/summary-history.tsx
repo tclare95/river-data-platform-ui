@@ -1,14 +1,27 @@
 import { use } from "react";
+import { Announce } from "@/components/history/announce";
+import { CoverageNote } from "@/components/history/history-controls";
 import { EmptyState, ErrorState } from "@/components/states";
+import { measurementPath } from "@/lib/labels";
+import { RdpError } from "@/lib/rdp/errors";
 import { getRdpClient } from "@/lib/rdp/server";
 import { periods, type Resolution, type AggregateHistory } from "@/lib/rdp/aggregates";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
-export async function readSummary(id: string, resolution: Resolution) {
+export type SummaryResult =
+  | ({ status: "available" } & AggregateHistory)
+  | { status: "unsupported" | "too_large" | "unavailable" };
+
+/** Never rejects and never falls back to raw history. */
+export async function readSummary(id: string, resolution: Resolution): Promise<SummaryResult> {
   try {
-    return await getRdpClient().getAggregate(id, resolution);
-  } catch {
-    return null;
+    return { status: "available", ...(await getRdpClient().getAggregate(id, resolution)) };
+  } catch (error) {
+    const code = error instanceof RdpError ? error.code : null;
+    // The presets are always valid queries, so RDP rejects one only when it predates `resolution`.
+    if (code === "INVALID_QUERY") return { status: "unsupported" };
+    if (code === "SUMMARY_LIMIT_EXCEEDED") return { status: "too_large" };
+    return { status: "unavailable" };
   }
 }
 const format = (n: number | null) => (n === null ? "—" : String(Number(n.toFixed(3))));
@@ -17,18 +30,40 @@ export function SummaryHistory({
   result,
   measurement,
   resolution,
+  statusId,
 }: {
-  result: Promise<AggregateHistory | null>;
+  statusId: string;
+  result: Promise<SummaryResult>;
   measurement: PublicMeasurement;
   resolution: Resolution;
 }) {
   const history = use(result);
-  if (!history)
+  if (history.status === "unavailable")
     return (
-      <ErrorState title="Summaries unavailable">
-        Try again later or choose a shorter range.
-      </ErrorState>
+      <ErrorState
+        title="Summaries unavailable"
+        action={
+          <a
+            href={`${measurementPath(measurement.measurementId)}?range=${resolution}`}
+            className="link"
+          >
+            Retry
+          </a>
+        }
+      />
     );
+  if (history.status !== "available") {
+    const title =
+      history.status === "too_large"
+        ? `Too many readings for ${periods[resolution].label}`
+        : "Summaries not available yet";
+    return (
+      <EmptyState title={title}>
+        <Announce targetId={statusId} text={title} />
+        Choose a shorter range.
+      </EmptyState>
+    );
+  }
   const { buckets, coverage, retrievedAt } = history;
   const rain = measurement.kind === "period_total";
   const values = buckets
@@ -43,6 +78,14 @@ export function SummaryHistory({
     resolution === "hour" ? s.slice(0, 16).replace("T", " ") : s.slice(0, 10);
   return (
     <div className="space-y-3 text-sm">
+      <Announce
+        targetId={statusId}
+        text={
+          values.length
+            ? `Showing ${periods[resolution].label}`
+            : `No summaries for ${periods[resolution].label}`
+        }
+      />
       <p>
         {rain
           ? "Rainfall totals by UTC label date. Only complete periods have totals."
@@ -75,18 +118,14 @@ export function SummaryHistory({
                     width={width * 0.8}
                     height={Math.max(1, 156 - y(b.total))}
                   >
-                    <title>
-                      {label(b.from)} · {format(b.total)} mm
-                    </title>
+                    {/* One string: React renders an empty title for several children. */}
+                    <title>{`${label(b.from)} · ${format(b.total)} mm`}</title>
                   </rect>
                 );
               if (b.mean === null || b.minimum === null || b.maximum === null) return null;
               return (
                 <g key={i}>
-                  <title>
-                    {label(b.from)} · {format(b.minimum)} – {format(b.maximum)}, mean{" "}
-                    {format(b.mean)}
-                  </title>
+                  <title>{`${label(b.from)} · ${format(b.minimum)} – ${format(b.maximum)}, mean ${format(b.mean)}`}</title>
                   <path
                     stroke="currentColor"
                     strokeOpacity=".4"
@@ -110,14 +149,12 @@ export function SummaryHistory({
       ) : (
         <EmptyState title={rain ? "No complete rainfall periods" : "No readings in this range"} />
       )}
-      <p className="text-ink-muted">
-        Coverage {coverage === "unknown" ? "unverified" : coverage} · Retrieved{" "}
-        {retrievedAt.slice(0, 16).replace("T", " ")} UTC
-      </p>
+      <CoverageNote coverage={coverage} />
+      <p className="text-ink-muted">Retrieved {retrievedAt.slice(0, 16).replace("T", " ")} UTC</p>
       <details>
         <summary className="cursor-pointer text-accent">Period details ({buckets.length})</summary>
         <div className="max-h-96 overflow-auto">
-          <table className="w-full text-right tabular-nums">
+          <table className="w-full text-right tabular-nums [&_td]:pl-3 [&_th+th]:pl-3">
             <thead className="sticky top-0 bg-surface">
               <tr>
                 <th className="text-left">Start (UTC)</th>
@@ -140,7 +177,7 @@ export function SummaryHistory({
             <tbody>
               {buckets.map((b) => (
                 <tr key={b.from} className="border-t border-line">
-                  <th className="py-2 text-left font-normal">{label(b.from)}</th>
+                  <th className="py-2 text-left font-normal whitespace-nowrap">{label(b.from)}</th>
                   {rain ? (
                     <>
                       <td>{format(b.total)}</td>

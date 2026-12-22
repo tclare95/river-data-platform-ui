@@ -287,7 +287,11 @@ function history(measure: FixtureMeasure, query: Readonly<Record<string, string>
         basis: rain ? "period_labels" : "samples",
         intervalSeconds: 900,
         requestAsOf: iso(now),
-        coverage: { status: "unknown", gaps: [] },
+        cutoff: iso(now - 365 * 86_400_000),
+        coverage: {
+          status: "unknown",
+          gaps: [{ from: iso(from), to: iso(to), reason: "unknown" }],
+        },
       },
     };
   }

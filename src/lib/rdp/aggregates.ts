@@ -102,7 +102,7 @@ export function parseAggregate(
   });
   return {
     buckets,
-    coverage: parseCoverage(m.coverage).status,
+    coverage: parseCoverage(m.coverage),
     retrievedAt: timestamp(m.requestAsOf),
   };
 }

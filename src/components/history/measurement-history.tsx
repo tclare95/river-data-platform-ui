@@ -208,6 +208,7 @@ export function MeasurementHistory({
               result={readSummary(measurement.measurementId, resolution)}
               measurement={measurement}
               resolution={resolution}
+              statusId={STATUS_ID}
             />
           </Suspense>
         ) : (
