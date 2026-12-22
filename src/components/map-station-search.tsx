@@ -92,13 +92,16 @@ function providerScope(inventory: InventoryView) {
     case "ready": {
       const { coverage, truncated } = inventory.data;
       // Attribution marks the providers whose stations the area response can include.
-      const searched = coverage.some(
-        ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
-      );
+      const searched = coverage
+        .filter(
+          ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
+        )
+        .map(({ label }) => label)
+        .join(" and ");
       if (!searched) return "Provider stations unavailable";
       return truncated
-        ? "Some provider stations here are missing. Zoom in."
-        : "Provider stations in this map area only";
+        ? `Some ${searched} stations here are missing. Zoom in.`
+        : `${searched} stations in this map area only`;
     }
     case "zoom":
       return "Zoom in to search provider stations";
@@ -209,9 +212,15 @@ export function MapStationSearch({
         role="search"
         aria-label="Map gauge search"
         className="absolute inset-x-1.5 top-full z-30 mt-1 rounded-lg border border-line bg-surface p-2 text-sm shadow-md sm:right-auto sm:w-88"
+        // Keep focus in the input, so that Escape and the arrows still work after a tap or click.
+        onMouseDown={(event) => {
+          if (event.target !== input.current) event.preventDefault();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
-          const choice = results[active] ?? (matches.length === 1 ? results[0] : undefined);
+          // A highlighted gauge that a refresh removed must not be replaced by another one.
+          const only = activeKey === undefined && matches.length === 1 ? results[0] : undefined;
+          const choice = results[active] ?? only;
           if (choice) choose(choice);
         }}
       >
@@ -266,8 +275,6 @@ export function MapStationSearch({
           hidden={!results.length}
           tabIndex={-1}
           className="max-h-[min(43dvh,20rem)] overflow-y-auto overscroll-contain"
-          // Keep focus in the input while a result is clicked or tapped.
-          onMouseDown={(event) => event.preventDefault()}
         >
           {results.map((station) => {
             const { key, target, name, river, provider, references } = station;

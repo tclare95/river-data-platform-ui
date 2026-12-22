@@ -1228,7 +1228,9 @@ describe("measurement explorer", () => {
     moveArea([-1.6, 52.6, -1.0, 53.0]);
     expect(search.getByRole("status")).toHaveTextContent("Loading provider stations");
     await waitFor(() =>
-      expect(search.getByRole("status")).toHaveTextContent("Provider stations in this map area"),
+      expect(search.getByRole("status")).toHaveTextContent(
+        "Environment Agency stations in this map area",
+      ),
     );
     vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 503 }));
     moveArea([-1.5, 52.6, -0.9, 53.0]);
@@ -1267,6 +1269,64 @@ describe("measurement explorer", () => {
     await search.findByRole("option", { name: /Weir A/ });
     expect(input).not.toHaveAttribute("aria-activedescendant");
     expect(input).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(mapMock.jumpTo).not.toHaveBeenCalled();
+    expect(screen.getByRole("search", { name: "Map gauge search" })).toBeVisible();
+  });
+
+  it("closes with Escape after a click on a part of the search that takes no focus", async () => {
+    addPublishedPositions();
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.click(search.getByRole("status"));
+    expect(input).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("search", { name: "Map gauge search" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Find gauge" })).toHaveFocus();
+  });
+
+  it("does not list a provider station linked to two published stations a third time", async () => {
+    addPublishedPositions();
+    const linked = providerStation("Weir", -1.3, true);
+    linked.key = "environment-agency:E300";
+    linked.measures.push({ ...linked.measures[0], measurementId: "ea-kegworth-level" });
+    areaStations(() => [linked]);
+    const user = userEvent.setup();
+    mapMock.bounds = [-1.6, 52.6, -1.0, 53.0];
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "E300");
+    await waitFor(() => expect(search.getAllByRole("option")).toHaveLength(2));
+    expect(search.getByRole("option", { name: /Shardlow/ })).toBeVisible();
+    expect(search.getByRole("option", { name: /Kegworth/ })).toBeVisible();
+  });
+
+  it("names only the providers whose stations can be searched", async () => {
+    addPublishedPositions();
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (new URL(String(url), location.origin).pathname !== "/api/discovery/area")
+        return historyResponse(url);
+      const { data } = (await inventoryResponse([]).json()) as { data: InventoryArea };
+      data.coverage[0].status = "fresh";
+      data.coverage.push({
+        providerId: "natural-resources-wales",
+        label: "Natural Resources Wales",
+        status: "unknown",
+        lastVerifiedAt: null,
+        unpositioned: null,
+        measureDetailPartial: false,
+      });
+      return Response.json({ data });
+    });
+    mapMock.bounds = [-3.4, 51.4, -3.0, 51.6];
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search } = await openSearch();
+    await waitFor(() =>
+      expect(search.getByRole("status").textContent).toBe(
+        "Environment Agency stations in this map area only",
+      ),
+    );
   });
 
   it("keeps river conditions on and a completed trace drawn when selecting a result", async () => {
