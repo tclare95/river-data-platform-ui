@@ -1048,15 +1048,18 @@ describe("measurement explorer", () => {
     find.focus();
     await user.keyboard("{Enter}");
     const search = within(screen.getByRole("search", { name: "Map gauge search" }));
-    const query = search.getByRole("searchbox");
+    const query = search.getByRole("combobox");
     expect(query).toHaveFocus();
     for (const term of ["Shardlow", "river trent", "4007"]) {
       await user.clear(query);
       await user.type(query, term);
-      expect(search.getByRole("button", { name: /Shardlow.*River Trent.*4007/ })).toBeVisible();
+      expect(search.getByRole("option", { name: /Shardlow.*River Trent.*4007/ })).toBeVisible();
     }
     await user.keyboard("{ArrowDown}");
-    expect(search.getByRole("button", { name: /Shardlow/ })).toHaveFocus();
+    const option = search.getByRole("option", { name: /Shardlow/ });
+    expect(option).toHaveAttribute("aria-selected", "true");
+    expect(query).toHaveAttribute("aria-activedescendant", option.id);
+    expect(query).toHaveFocus();
     await user.keyboard("{Enter}");
 
     expect(screen.getByRole("heading", { name: "Shardlow" })).toHaveFocus();
@@ -1109,31 +1112,191 @@ describe("measurement explorer", () => {
     render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
     await user.click(await screen.findByRole("button", { name: "Find gauge" }));
     const search = within(screen.getByRole("search", { name: "Map gauge search" }));
-    const input = search.getByRole("searchbox");
+    const input = search.getByRole("combobox");
     await user.type(input, "shardlow");
     expect(
-      await search.findByRole("button", { name: /Shardlow.*River Derwent.*E2900/ }),
+      await search.findByRole("option", { name: /Shardlow.*River Derwent.*E2900/ }),
     ).toBeVisible();
-    expect(search.getAllByRole("button", { name: /Shardlow/ })).toHaveLength(2);
-    expect(search.getByRole("button", { name: /Shardlow.*River Trent.*4007/ })).toBeVisible();
+    expect(search.getAllByRole("option", { name: /Shardlow/ })).toHaveLength(2);
+    expect(search.getByRole("option", { name: /Shardlow.*River Trent.*4007/ })).toBeVisible();
     await user.clear(input);
     await user.type(input, "E2900");
     await user.keyboard("{Enter}");
 
     const details = within(screen.getByRole("region", { name: "Shardlow" }));
     expect(details.getByText("River Derwent")).toBeVisible();
-    expect(details.getByText("No data published by RDP")).toBeVisible();
+    expect(details.getByText("No published data")).toBeVisible();
     expect(mapMock.jumpTo).toHaveBeenCalledWith({ center: [-1.55, 52.81], zoom: 12 });
     expect(new URLSearchParams(location.search).get("inventory")).toBe(discoverable.key);
 
     moveArea([-2.1, 52.6, -1.7, 53.0]);
     const find = screen.getByRole("button", { name: "Find gauge" });
     await user.click(find);
-    await user.type(search.getByRole("searchbox"), "E2900");
+    await user.type(search.getByRole("combobox"), "E2900");
     expect(search.getByRole("status")).toHaveTextContent(/no matching gauges/i);
     await user.keyboard("{Escape}");
     expect(find).toHaveFocus();
     expect(screen.queryByRole("search", { name: "Map gauge search" })).not.toBeInTheDocument();
+  });
+
+  async function openSearch() {
+    await readyTrace();
+    fireEvent.click(screen.getByRole("button", { name: "Find gauge" }));
+    const search = within(screen.getByRole("search", { name: "Map gauge search" }));
+    return { search, input: search.getByRole("combobox") };
+  }
+
+  function areaStations(stations: () => InventoryStation[]) {
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      new URL(String(url), location.origin).pathname === "/api/discovery/area"
+        ? inventoryResponse(stations())
+        : historyResponse(url),
+    );
+  }
+
+  it("moves through combobox options with arrows while focus stays in the input", async () => {
+    addPublishedPositions();
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    expect(input).toHaveAttribute("aria-expanded", "false");
+
+    await user.type(input, "river");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", search.getByRole("listbox").id);
+    const [first, last] = search.getAllByRole("option");
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    await user.keyboard("{Enter}");
+    expect(mapMock.jumpTo).not.toHaveBeenCalled();
+
+    for (const [key, option] of [
+      ["{ArrowDown}", first],
+      ["{ArrowDown}", last],
+      ["{ArrowDown}", first],
+      ["{ArrowUp}", last],
+    ] as const) {
+      await user.keyboard(key);
+      expect(input).toHaveAttribute("aria-activedescendant", option.id);
+      expect(option).toHaveAttribute("aria-selected", "true");
+      expect(input).toHaveFocus();
+    }
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { name: "Shardlow" })).toHaveFocus();
+  });
+
+  it("selects by pointer and closes when the pointer goes elsewhere", async () => {
+    addPublishedPositions();
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    let opened = await openSearch();
+    await user.type(opened.input, "kegworth");
+    await user.click(opened.search.getByRole("option", { name: /Kegworth/ }));
+    expect(screen.getByRole("heading", { name: "Kegworth" })).toHaveFocus();
+
+    opened = await openSearch();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("search", { name: "Map gauge search" })).not.toBeInTheDocument();
+  });
+
+  it("does not match internal identifiers or provider key prefixes", async () => {
+    addPublishedPositions();
+    areaStations(() => [{ ...providerStation("Weir", -1.2), key: "environment-agency:E100" }]);
+    const user = userEvent.setup();
+    mapMock.bounds = [-1.6, 52.6, -1.0, 53.0];
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "E100");
+    expect(await search.findByRole("option", { name: /Weir/ })).toBeVisible();
+    for (const term of ["ea-shardlow", "agency:"]) {
+      await user.clear(input);
+      await user.type(input, term);
+      expect(search.getByRole("status")).toHaveTextContent("No matching gauges");
+    }
+  });
+
+  it("states when provider stations are outside the search", async () => {
+    addPublishedPositions();
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    expect(search.getByRole("status")).toHaveTextContent("Zoom in to search provider stations");
+    await user.type(input, "nothing here");
+    expect(search.getByRole("status")).toHaveTextContent(
+      "No matching gauges · Zoom in to search provider stations",
+    );
+    areaStations(() => []);
+    moveArea([-1.6, 52.6, -1.0, 53.0]);
+    expect(search.getByRole("status")).toHaveTextContent("Loading provider stations");
+    await waitFor(() =>
+      expect(search.getByRole("status")).toHaveTextContent("Provider stations in this map area"),
+    );
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 503 }));
+    moveArea([-1.5, 52.6, -0.9, 53.0]);
+    await waitFor(() =>
+      expect(search.getByRole("status")).toHaveTextContent("Provider stations unavailable"),
+    );
+  });
+
+  it("keeps the highlighted gauge when the area inventory changes while open", async () => {
+    addPublishedPositions();
+    const station = (name: string) => ({
+      ...providerStation(name, -1.2),
+      key: `environment-agency:${name}`,
+    });
+    let loaded = [station("Weir B")];
+    areaStations(() => loaded);
+    const user = userEvent.setup();
+    mapMock.bounds = [-1.6, 52.6, -1.0, 53.0];
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "weir");
+    await search.findByRole("option", { name: /Weir B/ });
+    await user.keyboard("{ArrowDown}");
+
+    loaded = [station("Weir A"), station("Weir B")];
+    moveArea([-1.5, 52.6, -0.9, 53.0]);
+    await search.findByRole("option", { name: /Weir A/ });
+    const highlighted = search.getByRole("option", { name: /Weir B/ });
+    expect(input).toHaveAttribute("aria-activedescendant", highlighted.id);
+
+    loaded = [station("Weir A")];
+    moveArea([-1.4, 52.6, -0.8, 53.0]);
+    await waitFor(() =>
+      expect(search.queryByRole("option", { name: /Weir B/ })).not.toBeInTheDocument(),
+    );
+    await search.findByRole("option", { name: /Weir A/ });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(input).toHaveFocus();
+  });
+
+  it("keeps river conditions on and a completed trace drawn when selecting a result", async () => {
+    addPublishedPositions();
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      new URL(String(url), location.origin).pathname === "/api/river/trace"
+        ? catchmentTrace()
+        : historyResponse(url),
+    );
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    await armTrace();
+    act(() => mapMock.events.dispatchEvent(new Event("load")));
+    mapClick(screen.getByRole("region", { name: "River map" }));
+    await waitFor(() => expect(traceKinds()).toContain("catchment"));
+    openPanel("Layers");
+    fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+    const drawn = traceKinds();
+
+    const { search, input } = await openSearch();
+    await user.type(input, "kegworth");
+    await user.click(search.getByRole("option", { name: /Kegworth/ }));
+
+    expect(screen.getByRole("heading", { name: "Kegworth" })).toHaveFocus();
+    expect(traceKinds()).toEqual(drawn);
+    openPanel("Layers");
+    expect(screen.getByRole("button", { name: "River conditions" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("opens a verified station even when the initial list filter excludes it", async () => {

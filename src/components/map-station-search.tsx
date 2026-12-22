@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "./button";
 import { fold, MAX_QUERY_LENGTH } from "@/lib/discovery";
 import type { InventoryStation } from "@/lib/inventory";
+import type { InventoryView } from "./inventory-map";
 import { PUBLIC_SOURCES, type PublicMeasurement } from "@/lib/rdp/public";
 
 type PublishedStation = Pick<
@@ -19,6 +20,7 @@ export type SearchTarget =
   | { published?: never; inventory: InventoryStation };
 
 type SearchStation = {
+  key: string;
   target: SearchTarget;
   name: string;
   river?: string;
@@ -28,6 +30,7 @@ type SearchStation = {
 };
 
 const RESULT_LIMIT = 8;
+const EMPTY_INVENTORY: readonly InventoryStation[] = [];
 
 function recordReference({ locationEvidence }: PublicMeasurement) {
   return locationEvidence?.split("/").at(-1);
@@ -40,6 +43,7 @@ function searchStations(
   const byMeasurement = new Map<string, SearchStation>();
   const stations: SearchStation[] = published.map((station) => {
     const result = {
+      key: station.stationId,
       target: { published: station },
       name: station.name,
       river: station.watercourseName,
@@ -47,10 +51,7 @@ function searchStations(
       references: [
         ...new Set(station.measurements.flatMap((measure) => recordReference(measure) ?? [])),
       ],
-      fields: [
-        station.stationId,
-        ...station.measurements.map(({ measurementId }) => measurementId),
-      ],
+      fields: [] as string[],
     };
     for (const { measurementId } of station.measurements) byMeasurement.set(measurementId, result);
     return result;
@@ -66,43 +67,69 @@ function searchStations(
         return match ? [match] : [];
       }),
     );
-    if (linked.size === 1) {
-      for (const match of linked) {
-        match.references = [...new Set([...match.references, ...references])];
-        match.river ??= station.watercourse;
-        match.fields.push(station.name, station.watercourse ?? "", station.key);
-      }
-    } else {
+    for (const match of linked) {
+      match.references = [...new Set([...match.references, ...references])];
+      match.river ??= station.watercourse;
+      match.fields.push(station.name, station.watercourse ?? "");
+    }
+    if (!linked.size) {
       stations.push({
+        key: station.key,
         target: { inventory: station },
         name: station.name,
         river: station.watercourse,
         provider: PUBLIC_SOURCES[provider]?.label,
         references,
-        fields: [station.key],
+        fields: [],
       });
     }
   }
   return stations;
 }
 
+function providerScope(inventory: InventoryView) {
+  switch (inventory.status) {
+    case "ready": {
+      const { coverage, truncated } = inventory.data;
+      // Attribution marks the providers whose stations the area response can include.
+      const searched = coverage.some(
+        ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
+      );
+      if (!searched) return "Provider stations unavailable";
+      return truncated
+        ? "Some provider stations here are missing. Zoom in."
+        : "Provider stations in this map area only";
+    }
+    case "zoom":
+      return "Zoom in to search provider stations";
+    case "moving":
+    case "loading":
+      return "Loading provider stations…";
+    case "unavailable":
+      return "Provider stations unavailable";
+    case "outside":
+      return "No provider stations in this map area";
+  }
+}
+
 export function MapStationSearch({
   published,
-  inventory = EMPTY_INVENTORY,
-  truncated,
+  inventory,
   onSelect,
 }: {
   published: readonly PublishedStation[];
-  inventory?: readonly InventoryStation[];
-  truncated: boolean;
+  inventory: InventoryView;
   onSelect: (target: SearchTarget) => void;
 }) {
   const id = useId();
+  const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const stations = useMemo(() => searchStations(published, inventory), [published, inventory]);
+  // Held by key so that an inventory refresh cannot move the highlight to another gauge.
+  const [activeKey, setActiveKey] = useState<string>();
+  const area = inventory.status === "ready" ? inventory.data.stations : EMPTY_INVENTORY;
+  const stations = useMemo(() => searchStations(published, area), [published, area]);
   const term = fold(query).trim().replace(/\s+/g, " ");
   const matches = useMemo(() => {
     if (!term) return [];
@@ -122,15 +149,30 @@ export function MapStationSearch({
       })
       .sort((a, b) => a.rank - b.rank || a.station.name.localeCompare(b.station.name));
   }, [stations, term]);
-  const results = matches.slice(0, RESULT_LIMIT);
+  const results = matches.slice(0, RESULT_LIMIT).map(({ station }) => station);
+  const active = results.findIndex(({ key }) => key === activeKey);
+  const optionId = (key: string) => `${id}-option-${key}`;
+  const activeId = active < 0 ? undefined : optionId(results[active].key);
 
   useEffect(() => {
-    if (open) input.current?.focus({ preventScroll: true });
+    if (!open) return;
+    input.current?.focus({ preventScroll: true });
+    // Not every browser focuses what is tapped, so blur alone can leave the search open.
+    const onPointerDown = ({ target }: PointerEvent) => {
+      if (!container.current?.contains(target as Node)) close();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
+
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
 
   function close() {
     setOpen(false);
     setQuery("");
+    setActiveKey(undefined);
   }
 
   function choose({ target }: SearchStation) {
@@ -140,24 +182,15 @@ export function MapStationSearch({
 
   return (
     <div
+      ref={container}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
       }}
       onKeyDown={(event) => {
-        if (!open) return;
-        if (event.key === "Escape") {
+        if (open && event.key === "Escape") {
           event.preventDefault();
           close();
           document.getElementById(id + "-toggle")?.focus();
-        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          const buttons = Array.from(list.current?.querySelectorAll("button") ?? []);
-          if (!buttons.length) return;
-          const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-          if (document.activeElement !== input.current && index === -1) return;
-          event.preventDefault();
-          if (event.key === "ArrowDown") buttons[index + 1]?.focus();
-          else if (index === 0) input.current?.focus();
-          else buttons.at(index === -1 ? -1 : index - 1)?.focus();
         }
       }}
     >
@@ -178,7 +211,8 @@ export function MapStationSearch({
         className="absolute inset-x-1.5 top-full z-30 mt-1 rounded-lg border border-line bg-surface p-2 text-sm shadow-md sm:right-auto sm:w-88"
         onSubmit={(event) => {
           event.preventDefault();
-          if (matches.length === 1) choose(matches[0].station);
+          const choice = results[active] ?? (matches.length === 1 ? results[0] : undefined);
+          if (choice) choose(choice);
         }}
       >
         <label htmlFor={id + "-query"} className="sr-only">
@@ -188,59 +222,86 @@ export function MapStationSearch({
           id={id + "-query"}
           ref={input}
           type="search"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={results.length > 0}
+          aria-controls={id + "-results"}
+          aria-activedescendant={activeId}
+          autoComplete="off"
+          enterKeyHint="search"
           value={query}
           maxLength={MAX_QUERY_LENGTH}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveKey(undefined);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            if (!results.length) return;
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            const next = active < 0 && step < 0 ? results.length - 1 : active + step;
+            setActiveKey(results[(next + results.length) % results.length].key);
+          }}
           placeholder="Station, river or provider reference"
           className="min-h-11 w-full rounded-md border border-line-input bg-surface px-2 text-base"
         />
         <p role="status" className="px-1 py-1.5 text-ink-muted">
-          {!term
-            ? "Published gauges and provider stations in this map area."
-            : !matches.length
-              ? "No matching gauges. For more provider stations, zoom in or move the map."
-              : matches.length > RESULT_LIMIT
-                ? `Showing ${RESULT_LIMIT} of ${matches.length} gauges. Refine your search for more.`
-                : `${matches.length} matching ${matches.length === 1 ? "gauge" : "gauges"}`}
-          {truncated && " Some provider stations in this area are missing from search."}
+          {[
+            term &&
+              (!matches.length
+                ? "No matching gauges"
+                : matches.length > RESULT_LIMIT
+                  ? `Showing ${RESULT_LIMIT} of ${matches.length} gauges. Refine your search.`
+                  : `${matches.length} matching ${matches.length === 1 ? "gauge" : "gauges"}`),
+            providerScope(inventory),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
-        {results.length > 0 && (
-          <ul ref={list} className="max-h-[min(43dvh,20rem)] overflow-y-auto overscroll-contain">
-            {results.map(({ station }) => {
-              const { target, name, river, provider, references } = station;
-              const { position } = target.published ?? target.inventory;
-              const duplicate = matches.some(
-                ({ station: other }) => other !== station && fold(other.name) === fold(name),
-              );
-              const coordinates = duplicate
-                ? `${position.latitude.toFixed(3)}, ${position.longitude.toFixed(3)}`
-                : undefined;
-              const detail = [
-                river,
-                provider,
-                references.length && `Ref ${references.join(" / ")}`,
-                coordinates,
-              ].filter(Boolean);
-              return (
-                <li key={target.published ? target.published.stationId : target.inventory.key}>
-                  <button
-                    type="button"
-                    className="min-h-11 w-full rounded-md px-2 py-1 text-left wrap-break-word hover:bg-canvas focus-visible:bg-canvas"
-                    onClick={() => choose(station)}
-                  >
-                    <span className="block font-medium">{name}</span>
-                    {detail.length > 0 && (
-                      <span className="block text-ink-muted">{detail.join(" · ")}</span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <ul
+          id={id + "-results"}
+          role="listbox"
+          aria-label="Matching gauges"
+          hidden={!results.length}
+          tabIndex={-1}
+          className="max-h-[min(43dvh,20rem)] overflow-y-auto overscroll-contain"
+          // Keep focus in the input while a result is clicked or tapped.
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {results.map((station) => {
+            const { key, target, name, river, provider, references } = station;
+            const { position } = target.published ?? target.inventory;
+            const duplicate = matches.some(
+              ({ station: other }) => other !== station && fold(other.name) === fold(name),
+            );
+            const coordinates = duplicate
+              ? `${position.latitude.toFixed(3)}, ${position.longitude.toFixed(3)}`
+              : undefined;
+            const detail = [
+              river,
+              provider,
+              references.length && `Ref ${references.join(" / ")}`,
+              coordinates,
+            ].filter(Boolean);
+            return (
+              <li
+                key={key}
+                id={optionId(key)}
+                role="option"
+                aria-selected={key === activeKey}
+                className="min-h-11 cursor-pointer rounded-md px-2 py-1 wrap-break-word hover:bg-canvas aria-selected:bg-accent-soft"
+                onClick={() => choose(station)}
+              >
+                <span className="block font-medium">{name}</span>
+                {detail.length > 0 && (
+                  <span className="block text-ink-muted">{detail.join(" · ")}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </form>
     </div>
   );
 }
-
-const EMPTY_INVENTORY: readonly InventoryStation[] = [];

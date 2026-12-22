@@ -1090,8 +1090,7 @@ export function StationMap({
         {map && !unavailable && (
           <MapStationSearch
             published={mappedStations}
-            inventory={inventoryStations}
-            truncated={inventory.view.status === "ready" && inventory.view.data.truncated}
+            inventory={inventory.view}
             onSelect={selectSearchResult}
           />
         )}
