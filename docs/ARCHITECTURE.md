@@ -275,6 +275,8 @@ When tracing a selected level station, the catchment panel reads the existing se
 endpoint at the same exclusive UTC hour and reuses the gap-aware chart. Changing the selection
 cancels the chart read. Forecast services are independent.
 
+Historical EA rainfall retains the provider quality and completeness flags. The readings table displays recognised complete intervals as Good or Unchecked. Accumulation uses the existing period bounds and eligibility from RDP.
+
 ## Calendar summaries
 
 Measurement detail links use `?range=hour|day|week|month` for 168 hours, 365 days, 156 Monday weeks or 36 months.
