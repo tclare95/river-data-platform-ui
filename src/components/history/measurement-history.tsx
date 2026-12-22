@@ -3,15 +3,23 @@ import { periods, type Resolution } from "@/lib/rdp/aggregates";
 import { SummaryHistory, readSummary } from "./summary-history";
 import { rangeClass } from "./history-controls";
 import { Suspense, use } from "react";
-import { CoverageNote, knownGaps, RangeNav } from "@/components/history/history-controls";
+import { CoverageNote, knownGaps } from "@/components/history/history-controls";
 import { Announce } from "@/components/history/announce";
+import { MeasurementPeriodNav } from "@/components/history/measurement-period-nav";
 import { HistoryChart } from "@/components/history/history-chart";
 import { ObservationTable } from "@/components/history/observation-table";
 import { RainfallHistory } from "@/components/history/rainfall-history";
 import { Time } from "@/components/latest-reading";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { loadChartHistory, type HistoryResult } from "@/lib/history/load";
-import { HISTORY_RANGES, rangeWindow, type HistoryRange } from "@/lib/history/range";
+import {
+  comparisonWindowLabel,
+  HISTORY_RANGES,
+  historyHref,
+  rangeWindow,
+  type ComparisonPeriod,
+  type HistoryWindow,
+} from "@/lib/history/range";
 import { visibleRainfallIntervals } from "@/lib/history/rainfall";
 import { buildSeries } from "@/lib/history/series";
 import { measurementPath, parameterLabel } from "@/lib/labels";
@@ -20,22 +28,27 @@ import { getRdpClient } from "@/lib/rdp/server";
 
 const STATUS_ID = "history-status";
 
+function periodSpan({ range, window }: ComparisonPeriod) {
+  return window ? comparisonWindowLabel(window) : HISTORY_RANGES[range].label;
+}
+
 function HistoryBody({
   measurement,
-  range,
+  period,
   result,
 }: {
   measurement: PublicMeasurement;
-  range: HistoryRange;
+  period: ComparisonPeriod;
   result: HistoryResult;
 }) {
-  const span = HISTORY_RANGES[range].label;
+  const span = periodSpan(period);
+  const none = period.window ? `No readings for ${span}` : `No readings in the last ${span}`;
   if (result.status === "unavailable") {
     return (
       <ErrorState
         title="History unavailable"
         action={
-          <a href={`${measurementPath(measurement.measurementId)}?range=${range}`} className="link">
+          <a href={historyHref(measurement.measurementId, period)} className="link">
             Retry
           </a>
         }
@@ -58,13 +71,20 @@ function HistoryBody({
           targetId={STATUS_ID}
           text={
             visibleRainfallIntervals(result).length
-              ? `Showing ${span} of rainfall history`
-              : `No readings in the last ${span}`
+              ? period.window
+                ? `Showing ${span}`
+                : `Showing ${span} of rainfall history`
+              : none
           }
         />
-        <RainfallHistory key={range} history={result} span={span} />
+        <RainfallHistory
+          key={historyHref(measurement.measurementId, period)}
+          history={result}
+          span={span}
+          fixed={Boolean(period.window)}
+        />
         <div className="space-y-1">
-          <CoverageNote coverage={result.coverage} />
+          <CoverageNote coverage={result.coverage} window={result} />
           <p className="text-sm text-ink-muted">
             Retrieved <Time value={result.retrievedAt} /> · UK time
           </p>
@@ -77,12 +97,9 @@ function HistoryBody({
   if (result.observations.length === 0) {
     return (
       <div className="space-y-3">
-        <Announce targetId={STATUS_ID} text={`No readings in the last ${span}`} />
-        <EmptyState title={`No readings in the last ${span}`} />
-        <CoverageNote coverage={result.coverage} />
-        {knownGaps(result.coverage).length > 0 ? (
-          <p className="text-sm text-ink-muted">Times are UK time.</p>
-        ) : null}
+        <Announce targetId={STATUS_ID} text={none} />
+        <EmptyState title={none} />
+        <CoverageNote coverage={result.coverage} window={result} />
       </div>
     );
   }
@@ -91,7 +108,10 @@ function HistoryBody({
   const { missing } = buildSeries(result.observations, measurement.expectedIntervalSeconds, gaps);
   return (
     <div className="space-y-4">
-      <Announce targetId={STATUS_ID} text={`Showing ${span} of history`} />
+      <Announce
+        targetId={STATUS_ID}
+        text={period.window ? `Showing ${span}` : `Showing ${span} of history`}
+      />
       <HistoryChart
         readings={result.observations}
         from={result.from}
@@ -107,7 +127,7 @@ function HistoryBody({
             {missing.length} {missing.length === 1 ? "gap" : "gaps"} in readings
           </p>
         ) : null}
-        <CoverageNote coverage={result.coverage} />
+        <CoverageNote coverage={result.coverage} window={result} />
         <p className="text-sm text-ink-muted">
           Retrieved <Time value={result.retrievedAt} /> · UK time
         </p>
@@ -132,24 +152,24 @@ function HistoryBody({
 
 function LoadedHistory({
   measurement,
-  range,
+  period,
   result,
 }: {
   measurement: PublicMeasurement;
-  range: HistoryRange;
+  period: ComparisonPeriod;
   result: Promise<HistoryResult>;
 }) {
-  return <HistoryBody measurement={measurement} range={range} result={use(result)} />;
+  return <HistoryBody measurement={measurement} period={period} result={use(result)} />;
 }
 
 /** Never rejects: configuration and transport failures are the `unavailable` state. */
-async function readHistory(measurement: PublicMeasurement, range: HistoryRange) {
+async function readHistory(measurement: PublicMeasurement, window: HistoryWindow) {
   try {
     return await loadChartHistory(
       getRdpClient(),
       measurement.measurementId,
       measurement.kind,
-      rangeWindow(range, Date.now()),
+      window,
     );
   } catch {
     return { status: "unavailable" } as const;
@@ -163,26 +183,26 @@ async function readHistory(measurement: PublicMeasurement, range: HistoryRange) 
 export function MeasurementHistory({
   resolution,
   measurement,
-  range,
+  period,
+  now,
 }: {
   measurement: PublicMeasurement;
-  range: HistoryRange;
+  period: ComparisonPeriod;
+  now: number;
   resolution?: Resolution;
 }) {
-  const heading = (
-    <h2 id="history" className="text-lg font-semibold tracking-tight">
-      History
-    </h2>
-  );
+  const { measurementId } = measurement;
   return (
     <section aria-labelledby="history">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {heading}
-        <RangeNav
-          range={resolution ? undefined : range}
-          hrefFor={(key) => `${measurementPath(measurement.measurementId)}?range=${key}`}
-        />
-      </div>
+      <h2 id="history" className="text-lg font-semibold tracking-tight">
+        History
+      </h2>
+      <MeasurementPeriodNav
+        measurementId={measurementId}
+        period={period}
+        now={now}
+        summary={resolution !== undefined}
+      />
       <nav aria-label="Summarised history" className="mt-3 flex flex-wrap gap-1">
         {Object.entries(periods).map(([key, period]) => (
           <Link
@@ -211,17 +231,17 @@ export function MeasurementHistory({
               statusId={STATUS_ID}
             />
           </Suspense>
-        ) : (
+        ) : period.window === null ? null : (
           <Suspense
-            key={range}
+            key={historyHref(measurementId, period)}
             fallback={
-              <LoadingState label={`Loading ${HISTORY_RANGES[range].label} of history`} lines={6} />
+              <LoadingState label={`Loading history for ${periodSpan(period)}`} lines={6} />
             }
           >
             <LoadedHistory
               measurement={measurement}
-              range={range}
-              result={readHistory(measurement, range)}
+              period={period}
+              result={readHistory(measurement, period.window ?? rangeWindow(period.range, now))}
             />
           </Suspense>
         )}

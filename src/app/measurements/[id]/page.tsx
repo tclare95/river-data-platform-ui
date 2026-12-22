@@ -27,7 +27,7 @@ import {
   type ObservationSummary,
 } from "@/lib/history/observation-summary";
 import { resolutionOf } from "@/lib/rdp/aggregates";
-import { parseRange } from "@/lib/history/range";
+import { readHistoryPeriod } from "@/lib/history/range";
 import { loadMeasurementDetail } from "@/lib/measurement-detail";
 import { epochMs } from "@/lib/rdp/contract";
 import type { PublicHealth, PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
@@ -147,7 +147,7 @@ function LatestSection({
     return (
       <section aria-labelledby="latest">
         {heading("Latest reading")}
-        <EmptyState title="No readings yet" className="mt-3" />
+        <EmptyState title="No latest reading" className="mt-3" />
       </section>
     );
   }
@@ -244,9 +244,10 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
 
   const { measurement, latest, checkedAt, health, related, mode } = detail;
   const type = parameterLabel(measurement.parameter);
-  const selected = (await searchParams).range;
-  const range = parseRange(selected);
-  const resolution = resolutionOf(selected);
+  const { range: selected, from, to } = await searchParams;
+  const period = readHistoryPeriod(selected, from, to);
+  const resolution = from === undefined && to === undefined ? resolutionOf(selected) : undefined;
+  const now = new Date().getTime();
   const datum = datumSummary(measurement);
   const summary = [measurement.watercourseName, measurement.unit, datum]
     .filter(Boolean)
@@ -283,12 +284,18 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
       {rainfall ? null : latestSection}
 
       <div className="mt-10">
-        <MeasurementHistory measurement={measurement} range={range} resolution={resolution} />
+        <MeasurementHistory
+          measurement={measurement}
+          period={period}
+          now={now}
+          resolution={resolution}
+        />
         <p className="mt-4">
           <Link
             href={compareHref(
               [measurement, ...related.slice(0, 1)].map(({ measurementId }) => measurementId),
-              range,
+              period.range,
+              period.window,
             )}
             prefetch={false}
             className="link text-sm"

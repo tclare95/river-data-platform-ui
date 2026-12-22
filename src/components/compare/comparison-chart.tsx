@@ -32,9 +32,9 @@ import { isRiverLevel, levelChangeUnit, levelTransform, type LevelView } from "@
 import { comparisonOffsetLabel, comparisonOffsetMs, shiftComparisonTime } from "@/lib/compare-time";
 import { formatPeriod } from "@/lib/format";
 import { RAINFALL_MODES, type RainfallMode } from "@/lib/history/rainfall-totals";
-import type { HistoryWindow } from "@/lib/history/range";
+import { historyHref, type ComparisonPeriod, type HistoryWindow } from "@/lib/history/range";
 import { buildSeries } from "@/lib/history/series";
-import { datumSummary, measurementPath, parameterLabel } from "@/lib/labels";
+import { datumSummary, parameterLabel } from "@/lib/labels";
 import { epochMs, tickKey } from "@/lib/rdp/contract";
 
 const STYLES = [
@@ -53,6 +53,7 @@ export function ComparisonChart({
   levelView,
   offsets,
   window,
+  period,
 }: {
   sides: ComparisonSide[];
   rows: AlignedRow[];
@@ -61,6 +62,7 @@ export function ComparisonChart({
   levelView: LevelView;
   offsets: readonly number[];
   window: HistoryWindow;
+  period: ComparisonPeriod;
 }) {
   const patternId = useId();
   const data = useMemo(
@@ -201,7 +203,7 @@ export function ComparisonChart({
                 </svg>
                 <div>
                   <Link
-                    href={measurementPath(measurement.measurementId)}
+                    href={historyHref(measurement.measurementId, period)}
                     className="link font-medium"
                   >
                     {label}

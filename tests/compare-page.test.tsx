@@ -264,6 +264,12 @@ describe("compare page", () => {
       to: "2026-11-17T00:00:00.000Z",
     });
     expect(screen.getByText("Shardlow flow: no readings in the displayed window")).toBeVisible();
+    const station = screen.getByRole<HTMLAnchorElement>("link", { name: "Shardlow water level" });
+    expect(Object.fromEntries(new URL(station.href).searchParams)).toEqual({
+      range: "7d",
+      from: "2026-11-16T00:00:00.000Z",
+      to: "2026-11-17T00:00:00.000Z",
+    });
     expect(screen.getByRole("group", { name: /^Shared timeline/ })).toBeVisible();
     await userEvent.click(screen.getByText("Data coverage", { selector: "summary" }));
     expect(

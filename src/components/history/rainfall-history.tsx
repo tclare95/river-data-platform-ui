@@ -356,7 +356,17 @@ function RainfallTable({
   );
 }
 
-export function RainfallHistory({ history, span }: { history: History; span: string }) {
+export function RainfallHistory({
+  history,
+  span,
+  fixed = false,
+}: {
+  history: History;
+  span: string;
+  /** `span` names fixed dates rather than a duration ending now. */
+  fixed?: boolean;
+}) {
+  const period = fixed ? span : `last ${span}`;
   const [mode, setMode] = useState<RainfallMode>("daily");
   const summaries = useMemo(() => rainfallSummaries(history), [history]);
   const totals = useMemo(
@@ -373,7 +383,7 @@ export function RainfallHistory({ history, span }: { history: History; span: str
   return (
     <>
       <div>
-        <h3 className="font-semibold">Recent rainfall</h3>
+        <h3 className="font-semibold">{fixed ? "Rainfall totals" : "Recent rainfall"}</h3>
         <p className="mt-1 text-sm text-ink-muted">
           Ending <Time value={history.to} />
         </p>
@@ -401,14 +411,18 @@ export function RainfallHistory({ history, span }: { history: History; span: str
           mode={mode}
           summary={
             mode === "native"
-              ? `Rainfall interval totals in mm, last ${span}. ${counts}. Every reading is in the Readings table below.`
-              : `Rainfall ${RAINFALL_MODES[mode].toLowerCase()} in mm, last ${span}. Coverage is in the Totals table below.`
+              ? `Rainfall interval totals in mm, ${period}. ${counts}. Every reading is in the Readings table below.`
+              : `Rainfall ${RAINFALL_MODES[mode].toLowerCase()} in mm, ${period}. Coverage is in the Totals table below.`
           }
         />
       ) : (
         <EmptyState
           title={
-            mode === "native" ? `No readings in the last ${span}` : "Rainfall totals unavailable"
+            mode !== "native"
+              ? "Rainfall totals unavailable"
+              : fixed
+                ? `No readings for ${span}`
+                : `No readings in the last ${span}`
           }
         />
       )}

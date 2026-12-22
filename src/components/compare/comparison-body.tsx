@@ -120,7 +120,7 @@ function SeriesStatus({
       <EmptyState
         title={`${label}: no readings ${displayedWindow ? "in the displayed window" : `in the last ${span}`}`}
       >
-        <CoverageNote coverage={result.coverage} />
+        <CoverageNote coverage={result.coverage} window={result} />
       </EmptyState>
     );
   }
@@ -277,6 +277,7 @@ export function ComparisonBody({
           levelView={levelView}
           offsets={offsets}
           window={window}
+          period={period}
         />
       ) : null}
       <RainfallTotalsNote mode={mode} totals={totals} />
@@ -311,7 +312,7 @@ export function ComparisonBody({
                     {offsets[index] !== 0 ? (
                       <p className="text-sm text-ink-muted">Original times</p>
                     ) : null}
-                    <CoverageNote coverage={result.coverage} />
+                    <CoverageNote coverage={result.coverage} window={result} />
                     <p className="text-sm text-ink-muted">
                       Retrieved <Time value={result.retrievedAt} />
                     </p>

@@ -149,7 +149,10 @@ export function SummaryHistory({
       ) : (
         <EmptyState title={rain ? "No complete rainfall periods" : "No readings in this range"} />
       )}
-      <CoverageNote coverage={coverage} />
+      <CoverageNote
+        coverage={coverage}
+        window={{ from: buckets[0].from, to: buckets[buckets.length - 1].to }}
+      />
       <p className="text-ink-muted">Retrieved {retrievedAt.slice(0, 16).replace("T", " ")} UTC</p>
       <details>
         <summary className="cursor-pointer text-accent">Period details ({buckets.length})</summary>
