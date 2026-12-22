@@ -16,7 +16,7 @@ describe("state presentation", () => {
     render(
       <>
         <ErrorState title="Readings unavailable" />
-        <EmptyState title="No observations" />
+        <EmptyState title="No readings yet" />
       </>,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Readings unavailable");
@@ -30,7 +30,7 @@ describe("route error boundary", () => {
     render(<ErrorPage error={new Error("upstream 503: arn:aws:iam::123:role/x")} reset={reset} />);
 
     expect(screen.getByRole("alert")).not.toHaveTextContent(/arn:aws|upstream/);
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(reset).toHaveBeenCalledOnce();
   });
 });

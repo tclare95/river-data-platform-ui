@@ -89,7 +89,7 @@ describe("rendering an ineligible interval", () => {
     const items = [{ measurement, latest: toPublicLatest(LATEST) }];
     render(<MeasurementList groups={groupByStation(items)} />);
     const item = screen.getByRole("link", { name: /Rainfall/ }).closest("li")!;
-    expect(item).toHaveTextContent("Depth not reported (quality check failed)");
+    expect(item).toHaveTextContent("Depth failed quality checks");
     expect(item.textContent).not.toMatch(/\d\s*mm/);
   });
 });

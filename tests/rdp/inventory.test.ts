@@ -101,6 +101,26 @@ describe("provider inventory area", () => {
     ]);
   });
 
+  it("keeps distinct supported identities opaque and omits actions on unsupported measures", async () => {
+    const input = page("one");
+    input.coverage[0].status = "fresh";
+    const row = input.stations[0];
+    Object.assign(row, { referenceStatus: "unique" });
+    const measure = row.measures[1];
+    row.measures = ["a", "b", "c"].map((id) => ({
+      ...measure,
+      providerMeasureId: "internal-" + id,
+      support: id === "c" ? "unsupported" : "supported",
+    }));
+    vi.mocked(getRdpClient).mockReturnValue(client(async () => input));
+    const { data } = await (await GET(url(`bbox=${bbox}`))).json();
+    const [first, second, third] = data.stations[0].measures;
+    expect(first.requestKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.requestKey).not.toEqual(first.requestKey);
+    expect(third.requestKey).toBeUndefined();
+    expect(JSON.stringify(data)).not.toContain("internal-");
+  });
+
   it.each([
     "bbox=-8,50,2,61",
     "bbox=-2,51,-3,52",

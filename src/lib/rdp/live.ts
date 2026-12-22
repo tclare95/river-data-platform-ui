@@ -28,7 +28,7 @@ export type LiveDependencies = {
 
 /** Credentials are refreshed when fewer than this many milliseconds remain. */
 const REFRESH_MARGIN_MS = 60_000;
-/** Budget for one shared OIDC → STS exchange, independent of any single request's deadline. */
+/** Budget for one shared OIDC â†’ STS exchange, independent of any single request's deadline. */
 const EXCHANGE_TIMEOUT_MS = 6_000;
 const OBSERVATION_PATH =
   /^\/v1\/measurements(?:\/latest|\/[a-z0-9][a-z0-9-]{0,79}\/(?:health|observations))?$/;
@@ -69,14 +69,8 @@ function defaultAssumeRole(config: LiveConfig) {
   };
 }
 
-/**
- * Vercel OIDC → STS AssumeRoleWithWebIdentity (RDP-UI's dedicated stage role) → SigV4 over exact GETs.
- * Credentials stay in this closure; nothing here is logged or returned to callers.
- */
-export function createLiveTransport(
-  config: LiveConfig,
-  overrides: Partial<LiveDependencies> = {},
-): RdpTransport {
+// Separate closure per role. No credential cache is shared between reads and community writes.
+export function roleSession(config: LiveConfig, overrides: Partial<LiveDependencies> = {}) {
   const deps: LiveDependencies = {
     getToken: () => getVercelOidcToken(),
     assumeRole: overrides.assumeRole ?? defaultAssumeRole(config),
@@ -85,7 +79,6 @@ export function createLiveTransport(
     random: Math.random,
     ...overrides,
   };
-  const base = new URL(config.apiUrl);
   let cached: Credentials | undefined;
   let pending: Promise<Credentials> | undefined;
 
@@ -122,6 +115,19 @@ export function createLiveTransport(
     }
   }
 
+  return { credentials, deps };
+}
+
+/**
+ * Vercel OIDC â†’ STS AssumeRoleWithWebIdentity (RDP-UI's dedicated stage role) â†’ SigV4 over exact GETs.
+ * Credentials stay in this closure; nothing here is logged or returned to callers.
+ */
+export function createLiveTransport(
+  config: LiveConfig,
+  overrides: Partial<LiveDependencies> = {},
+): RdpTransport {
+  const { credentials, deps } = roleSession(config, overrides);
+  const base = new URL(config.apiUrl);
   return async ({ path, query, timeoutMs, maxResponseBytes, signal }) => {
     if (
       !OBSERVATION_PATH.test(path) &&

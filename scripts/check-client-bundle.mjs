@@ -13,6 +13,8 @@ const forbidden = [
   "arn:aws:",
   "x-amz-security-token",
   "RDP_ROLE_ARN",
+  "RDP_COMMUNITY_SECRET",
+  "RDP_COMMUNITY_URL",
   "RDP_READ_API_URL",
   "RDP_DATA_MODE",
   "VERCEL_OIDC_TOKEN",

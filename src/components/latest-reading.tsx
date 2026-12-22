@@ -76,11 +76,11 @@ export function describeLatest(
 
 export const FRESHNESS_LABEL = {
   fresh: "Recent",
-  stale: "Not recent",
+  stale: "Stale",
   unknown: "Freshness unknown",
 } as const;
 
-export const NO_DEPTH = "Depth not reported (quality check failed)";
+export const NO_DEPTH = "Depth failed quality checks";
 
 /** One-line summary for listings. Freshness is mentioned only when it qualifies the reading. */
 export function LatestLine({
@@ -96,7 +96,7 @@ export function LatestLine({
   if (view.state === "unavailable")
     return <span className="text-ink-muted">Latest reading unavailable</span>;
   if (view.state === "no_observations")
-    return <span className="text-ink-muted">No observations collected</span>;
+    return <span className="text-ink-muted">No readings yet</span>;
   return (
     <span>
       {view.value ? (

@@ -232,6 +232,16 @@ Explorer checks comparison IDs against its public catalogue and the existing axi
 
 Native browser history records deliberate selections, map filters and applied chart changes. Search typing and completed map moves update the current entry. The current camera is recorded before the first map selection so history and sharing restore the same view. Back and Forward restore state from the URL without a server navigation. Returning to a trace entry reopens its catchment panel when the point changes.
 
+## Accounts and community requests
+
+The pilot requires live mode and the Clerk key pair and community URL in `.env.example`. Without them the Explorer renders without account controls. Use distinct Clerk instances, and endpoints per stage. Configure Clerk email verification and the allowed application origins. Only the publishable key is browser-visible. Configure the keys at build and runtime.
+
+Clerk proxy middleware leaves public paths open. Server actions authenticate the session, reject impersonation and obtain primary email verification from Clerk for requests and approvals. On Vercel, the server exchanges OIDC for a separate stage community caller role and signs the POST to the IAM Lambda URL with SigV4. Its body contains the Clerk subject, verification flag, action and key. Only standalone ASP.NET uses RDP_COMMUNITY_SECRET and identity headers. Never route these calls through the SigV4 read adapter or the measurement operator API. The community service determines operator permissions, quotas and eligibility. Responses are private and uncached.
+
+The area adapter exposes a lowercase SHA-256 hex key over UTF-8 `providerId:providerMeasureId` for supported unpublished measurements in fresh EA inventory at unique stations without reported issues. The key identifies the target and grants no permissions. The service resolves it again before admission. The account page links published IDs through the existing measurement detail route. Refresh to see new decisions.
+
+Configure the backend first using [the RDP community guide](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md). A full sign-in smoke test needs a Clerk development instance, the matching community stage and populated inventory. The local fixture data mode intentionally avoids those dependencies.
+
 ## Deployment configuration
 
 Each step is a separately approved operator action ([RDP PRODUCTION-READ-API.md#rdp-ui-caller](https://github.com/tclare95/river-data-platform/blob/main/docs/PRODUCTION-READ-API.md#rdp-ui-caller)):
@@ -254,3 +264,16 @@ See [RDP inventory status](https://github.com/tclare95/river-data-platform/blob/
 ## Backend dependency
 
 Catalogue geography follows the [RDP consumer contract](https://github.com/tclare95/river-data-platform/blob/main/docs/CATALOGUE-GEOGRAPHY.md) and resolves from the managed catalogue. The adapter accepts older responses and omits malformed or unrecognised geography. The public projection includes verified river names, verified coordinates with their provider resolution, and allowlisted EA station evidence links. Retrieval time stays in the adapter.
+
+## Catchment rainfall
+
+Explorer opts into `rainfall=true` on the existing signed upstream-measurements call.
+Deploy the compatible read service first. A 400 from an older service retries ordinary discovery.
+The server projects observations and weights only for public, position-matched rainfall IDs and
+filters inventory names through the same public provider list as area discovery. Unpublished
+sites provide context only. The platform owns all spatial and temporal eligibility rules.
+When tracing a selected level station, the catchment panel reads the existing seven-day history
+endpoint at the same exclusive UTC hour and reuses the gap-aware chart. Changing the selection
+cancels the chart read. Forecast services are independent.
+
+Historical EA rainfall retains the provider quality and completeness flags. The readings table displays recognised complete intervals as Good or Unchecked. Accumulation uses the existing period bounds and eligibility from RDP.

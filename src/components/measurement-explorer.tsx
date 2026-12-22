@@ -250,7 +250,7 @@ export function MeasurementExplorer({
       comparisonCount={selected.length}
       shareControls={
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => void copyExplorerLink()}>Copy Explorer link</Button>
+          <Button onClick={() => void copyExplorerLink()}>Copy link</Button>
           <span aria-live="polite" className="text-sm">
             {shareResult.copied ? "Link copied" : ""}
           </span>
@@ -270,26 +270,25 @@ export function MeasurementExplorer({
       comparison={
         <>
           {invalidSelection && !catalogueUnavailable ? (
-            <p className="mb-2 text-sm text-ink-muted">
-              Some measurements in this link could not be included.
-            </p>
+            <p className="mb-2 text-sm text-ink-muted">Some linked measurements are unavailable.</p>
           ) : null}
           {items.length > 0 ? (
             <section aria-label="Comparison selection">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p aria-live="polite" className="text-sm font-medium">
                   {selected.length === 0
-                    ? "Add measurements to compare"
+                    ? "Choose measurements"
                     : `${selected.length} of ${COMPARE_SLOTS.length} selected`}
                   {selected.length === 1 ? " · Add another to compare" : ""}
                 </p>
                 {selected.length >= 2 && historicalWindow !== null ? (
                   <Link
+                    aria-label="Compare selected measurements"
                     href={compareHref(ids, sharedRange, historicalWindow, presentation)}
                     prefetch={false}
                     className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-surface hover:bg-accent-strong"
                   >
-                    Open full comparison
+                    Compare
                   </Link>
                 ) : null}
               </div>
@@ -357,28 +356,26 @@ export function MeasurementExplorer({
                     <input key={name} type="hidden" name={name} value={value} />
                   ),
                 )}
-                <div className="w-full">
-                  <label htmlFor={searchId} className="block text-sm font-medium">
-                    Search
-                  </label>
-                  <input
-                    id={searchId}
-                    type="search"
-                    name="q"
-                    value={q}
-                    maxLength={MAX_QUERY_LENGTH}
-                    onChange={(event) => updateSearch({ q: event.target.value, type })}
-                    placeholder="Station, river or measurement type"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="mt-1.5 block h-11 w-full max-w-copy rounded-md border border-line-input bg-surface px-3 text-base placeholder:text-ink-muted focus-visible:border-accent"
-                  />
-                </div>
+                <label htmlFor={searchId} className="sr-only">
+                  Search
+                </label>
+                <input
+                  id={searchId}
+                  type="search"
+                  name="q"
+                  value={q}
+                  maxLength={MAX_QUERY_LENGTH}
+                  onChange={(event) => updateSearch({ q: event.target.value, type })}
+                  placeholder="Station, river or measurement type"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="block h-11 w-full max-w-copy rounded-md border border-line-input bg-surface px-3 text-base placeholder:text-ink-muted focus-visible:border-accent"
+                />
                 {/* Shown whenever it can narrow results, or when the URL already applied a type. */}
                 {types.length > 1 || type !== null ? (
                   <fieldset>
-                    <legend className="text-sm font-medium">Type</legend>
-                    <div className="mt-1.5 flex flex-wrap gap-2">
+                    <legend className="sr-only">Type</legend>
+                    <div className="flex flex-wrap gap-2">
                       {[null, ...types].map((value) => (
                         <label
                           key={value ?? "all"}
@@ -403,7 +400,7 @@ export function MeasurementExplorer({
                 </noscript>
               </form>
 
-              <p className="mt-4 text-sm text-ink-muted">{count}</p>
+              {results.length > 0 ? <p className="mt-4 text-sm text-ink-muted">{count}</p> : null}
               {/* Announced once typing pauses, not on every keystroke. */}
               <p role="status" className="sr-only">
                 {announcement}
@@ -412,11 +409,9 @@ export function MeasurementExplorer({
           ) : null}
           <div className="mt-3">
             {catalogueUnavailable ? (
-              <ErrorState title="Measurements are unavailable right now">
-                Please try again in a few minutes.
-              </ErrorState>
+              <ErrorState title="Measurements unavailable" />
             ) : items.length === 0 ? (
-              <EmptyState title="No measurements to show yet" />
+              <EmptyState title="No measurements yet" />
             ) : groups.length > 0 ? (
               <MeasurementList groups={groups} comparisonAction={addToComparison} />
             ) : (
@@ -435,9 +430,7 @@ export function MeasurementExplorer({
                     Clear search
                   </Link>
                 }
-              >
-                Try a station, river or measurement type.
-              </EmptyState>
+              />
             )}
           </div>
         </section>

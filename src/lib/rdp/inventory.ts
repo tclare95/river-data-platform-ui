@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { type InventoryBounds, type InventoryCoverage, type InventoryStation } from "../inventory";
 import { epochMs, isMeasurementId } from "./contract";
 import { RdpError } from "./errors";
@@ -124,6 +125,20 @@ export function parseInventoryPage(body: unknown, bounds: InventoryBounds) {
         measurementId:
           status === "published" && isMeasurementId(measurementId) ? measurementId : null,
       };
+      if (
+        status === "not_published" &&
+        measure.support === "supported" &&
+        !row.stationIssue &&
+        row.referenceStatus === "unique" &&
+        provider === "environment-agency" &&
+        coverage.some((c) => c.providerId === provider && c.status === "fresh") &&
+        typeof measure.providerMeasureId === "string" &&
+        /^[A-Za-z0-9_-]{1,120}$/.test(measure.providerMeasureId)
+      ) {
+        item.requestKey = createHash("sha256")
+          .update(provider + ":" + measure.providerMeasureId)
+          .digest("hex");
+      }
       measures.set(JSON.stringify(item), item);
     }
     const watercourse = record(row.watercourse);

@@ -189,6 +189,7 @@ function catchmentResults(
       matchStatus: "Matched",
       catchment: { id, areaKm2: 12.5, pourPointOffsetM: 43.5 },
       omittedMeasurements,
+      rainfall: undefined,
       networkCoverage: { completeness: uncertain ? "incomplete" : "complete" },
       meta: {
         scope: "published_rainfall_level_flow",
@@ -422,7 +423,7 @@ describe("measurement explorer", () => {
     const toggle = screen.getByRole("button", { name: "River conditions" });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(toggle);
-    expect(screen.getByText("Zoom in to see recent river conditions.")).toBeVisible();
+    expect(screen.getByText("Zoom in for river conditions")).toBeVisible();
     expect(read).not.toHaveBeenCalled();
 
     mapMock.zoom = 12;
@@ -433,7 +434,7 @@ describe("measurement explorer", () => {
     expect(await map.findByRole("button", { name: /Test inventory.*1.3 .*↑ Rising/ })).toBe(marker);
     expect(marker).toHaveFocus();
     expect(
-      map.getByRole("button", { name: "Rain Lane · Rainfall · Discoverable only" }),
+      map.getByRole("button", { name: "Rain Lane · Rainfall · No published data" }),
     ).toBeVisible();
     expect(read).toHaveBeenCalledTimes(1);
 
@@ -555,10 +556,10 @@ describe("measurement explorer", () => {
 
     const map = within(screen.getByRole("region", { name: "River map" }));
     const marker = await map.findByRole("button", {
-      name: "Stone inventory · Rainfall · Published by RDP · Partial 2.5 mm",
+      name: "Stone inventory · Rainfall · Published · Partial 2.5 mm",
     });
     expect(marker).toHaveTextContent("Partial 2.5 mm");
-    const discoverable = { name: "Rain Lane · Rainfall · Discoverable only" };
+    const discoverable = { name: "Rain Lane · Rainfall · No published data" };
     expect(map.getByRole("button", discoverable)).toBeVisible();
     expect(rainfall).toHaveBeenCalledExactlyOnceWith(
       "/api/measurements/rainfall-map?period=24h&id=ea-stone-rainfall",
@@ -567,11 +568,9 @@ describe("measurement explorer", () => {
 
     fireEvent.click(marker);
     const selection = within(screen.getByRole("region", { name: "Stone inventory" }));
-    expect(selection.getByText("Rainfall accumulation · 24 hours")).toBeVisible();
+    expect(selection.getByText("Rainfall · 24 hours")).toBeVisible();
     expect(selection.getByText("2.5 mm")).toBeVisible();
-    expect(
-      selection.getByText("Partial · 4/96 expected intervals with verified timing"),
-    ).toBeVisible();
+    expect(selection.getByText("Partial · 4/96 verified intervals")).toBeVisible();
     expect(selection.getByText("2026-11-27 12:00")).toHaveAttribute(
       "datetime",
       "2026-11-27T12:00:00.000Z",
@@ -581,7 +580,7 @@ describe("measurement explorer", () => {
       "2026-11-28T12:00:00.000Z",
     );
     fireEvent.click(map.getByRole("button", discoverable));
-    expect(screen.getByText("No rainfall observations published by RDP")).toBeVisible();
+    expect(screen.getByText("No published rainfall data")).toBeVisible();
   });
 
   it("bounds rainfall reads to the closest visible measurements and ignores late period and region results", async () => {
@@ -630,7 +629,7 @@ describe("measurement explorer", () => {
     fireEvent.change(period, { target: { value: "24h" } });
     await waitFor(() => expect(pending).toHaveLength(1));
     expect(pending[0].params.getAll("id")).toEqual(["rain-a", "rain-b", "rain-c", "rain-d"]);
-    expect(screen.getByText(/Showing up to four rainfall totals/)).toBeVisible();
+    expect(screen.getByText(/Up to four totals/)).toBeVisible();
 
     const map = within(screen.getByRole("region", { name: "River map" }));
     fireEvent.click(map.getByRole("button", { name: /^rain-e ·/ }));
@@ -677,7 +676,7 @@ describe("measurement explorer", () => {
     vi.stubGlobal("fetch", readArea);
     render(<MeasurementExplorer items={[]} initialQuery={{ q: "", type: null }} />);
     openPanel("Layers");
-    await screen.findByText("Zoom in to discover provider stations.");
+    await screen.findByText("Zoom in for more stations");
     vi.useFakeTimers();
     moveArea([-1.6, 52.5, -1.1, 53]);
     await act(() => vi.advanceTimersByTimeAsync(INVENTORY_DEBOUNCE_MS - 1));
@@ -695,7 +694,7 @@ describe("measurement explorer", () => {
     await act(() => vi.advanceTimersByTimeAsync(INVENTORY_DEBOUNCE_MS));
     await act(async () => finishOld(inventoryResponse([providerStation("Old gauge", -1.4)])));
     expect(
-      screen.getByRole("button", { name: "New gauge · Rainfall · Discoverable only" }),
+      screen.getByRole("button", { name: "New gauge · Rainfall · No published data" }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: /Old gauge/ })).not.toBeInTheDocument();
 
@@ -706,7 +705,7 @@ describe("measurement explorer", () => {
 
     moveArea([2.1, 52.5, 2.4, 53]);
     await act(() => vi.advanceTimersByTimeAsync(INVENTORY_DEBOUNCE_MS));
-    expect(screen.getByText(/outside the Great Britain inventory search area/)).toBeVisible();
+    expect(screen.getByText(/Outside Great Britain’s station coverage/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /New gauge/ })).not.toBeInTheDocument();
     expect(readArea).toHaveBeenCalledTimes(2);
   });
@@ -728,31 +727,35 @@ describe("measurement explorer", () => {
     vi.stubGlobal("fetch", fetchInventory);
     render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
     openPanel("Layers");
-    await screen.findByText("Zoom in to discover provider stations.");
+    await screen.findByText("Zoom in for more stations");
     moveArea([-1.5, 52.5, -1, 53]);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "2 stations" }));
     expect(mapMock.easeTo).toHaveBeenCalledWith({ center: [-1.3, 52.81], zoom: 10.5 });
-    expect(screen.getByText(/Results are limited/)).toBeVisible();
-    await user.click(screen.getByText("Provider inventory coverage"));
-    expect(screen.getByText(/Environment Agency · Stale inventory · Verified/)).toBeVisible();
+    expect(screen.getByText(/Partial results/)).toBeVisible();
+    await user.click(screen.getByText("Data coverage"));
+    expect(screen.getByText(/Environment Agency · Out of date · Verified/)).toBeVisible();
     expect(
-      screen.getByText(/Scottish Environment Protection Agency · Inventory not yet supported/),
+      screen.getByText(/Scottish Environment Protection Agency · Not supported/),
     ).toBeVisible();
 
-    await user.click(screen.getByText("Browse stations in this map area"));
+    await user.click(screen.getByText("Browse stations"));
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "Provider station" }),
+      screen.getByRole("combobox", { name: "Station in view" }),
       "Second rain gauge",
     );
     expect(screen.getByRole("heading", { name: "Second rain gauge" })).toHaveFocus();
     expect(
       within(screen.getByRole("region", { name: "Second rain gauge" })).getByText("Rainfall"),
     ).toBeVisible();
-    expect(screen.getByText("No data published by RDP")).toBeVisible();
+    expect(
+      within(screen.getByRole("region", { name: "Second rain gauge" })).getByText(
+        "No published data",
+      ),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("button", {
-        name: /^Shardlow inventory · Multiple types \(River level, Flow\) · Published by RDP$/,
+        name: /^Shardlow inventory · Multiple types \(River level, Flow\) · Published$/,
       }),
     );
     expect(screen.getByRole("heading", { name: "Shardlow inventory" })).toHaveFocus();
@@ -787,7 +790,7 @@ describe("measurement explorer", () => {
     mapMock.zoom = MAX_MAP_ZOOM;
     moveArea([-1.5, 52.5, -1, 53]);
     await user.click(await map.findByRole("button", { name: "2 stations" }));
-    const picker = screen.getByRole("combobox", { name: "Provider station" });
+    const picker = screen.getByRole("combobox", { name: "Station in view" });
     expect(picker).toHaveFocus();
     expect(mapMock.easeTo).not.toHaveBeenCalled();
 
@@ -795,7 +798,7 @@ describe("measurement explorer", () => {
     const availability = screen.getByRole("combobox", { name: "Map station availability" });
     await user.selectOptions(type, "flow");
     expect(map.queryByRole("button", { name: "2 stations" })).not.toBeInTheDocument();
-    const flowMarker = map.getByRole("button", { name: "Rain Lane · Flow · Discoverable only" });
+    const flowMarker = map.getByRole("button", { name: "Rain Lane · Flow · No published data" });
     expect(map.getByRole("button", { name: /^Shardlow inventory · Multiple types/ })).toBeVisible();
     expect(map.queryByRole("button", { name: /^Shardlow ·/ })).not.toBeInTheDocument();
     expect(within(picker).queryByRole("option", { name: /River Bank/ })).not.toBeInTheDocument();
@@ -808,10 +811,10 @@ describe("measurement explorer", () => {
     expect(map.queryByRole("button", { name: /Rain Lane/ })).not.toBeInTheDocument();
     expect(new URLSearchParams(location.search).has("inventory")).toBe(true);
     await user.selectOptions(type, "rainfall");
-    expect(screen.getByText("No provider stations match the map filters")).toBeVisible();
+    expect(screen.getByText("No stations match these filters")).toBeVisible();
     await user.selectOptions(availability, "discoverable");
     expect(
-      map.getByRole("button", { name: "River Bank · Rainfall · Discoverable only" }),
+      map.getByRole("button", { name: "River Bank · Rainfall · No published data" }),
     ).toBeVisible();
     openPanel("Stations");
     expect(stationList().getByRole("link", { name: "Kegworth Water level" })).toBeVisible();
@@ -826,14 +829,10 @@ describe("measurement explorer", () => {
     vi.stubGlobal("fetch", fetchInventory);
     render(<MeasurementExplorer items={[]} initialQuery={{ q: "", type: null }} />);
     openPanel("Layers");
-    await screen.findByText("Zoom in to discover provider stations.");
+    await screen.findByText("Zoom in for more stations");
     moveArea([-1.5, 52.5, -1, 53]);
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("button", { name: "Retry station discovery" }));
-    expect(
-      await screen.findByText("No stations from available inventories in this map area"),
-    ).toBeVisible();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No stations found in this area")).toBeVisible();
     expect(fetchInventory).toHaveBeenCalledTimes(2);
   });
 
@@ -889,7 +888,7 @@ describe("measurement explorer", () => {
     fireEvent.click(await map.findByRole("button", { name: /^Shardlow ·/ }));
     const layers = openPanel("Layers");
     moveArea([-1.5, 52.5, -1, 53]);
-    await screen.findByText("1 provider station matches in this map area.");
+    await screen.findByText("1 station in view");
     expect(map.getByRole("button", { name: /^Shardlow ·/, pressed: true })).toBeVisible();
     expect(map.queryByRole("button", { name: /^Shardlow inventory ·/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Published stations", pressed: true }));
@@ -914,7 +913,7 @@ describe("measurement explorer", () => {
     vi.stubGlobal("fetch", fetchInventory);
     render(<MeasurementExplorer items={items} />);
     await waitFor(() => expect(fetchInventory).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "Clear station selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(fetchInventory.mock.calls[0][1]?.signal?.aborted).toBe(true);
     await act(async () =>
       finishLookup(
@@ -928,7 +927,6 @@ describe("measurement explorer", () => {
   });
 
   it("starts with just the GB basemap and traces an explicit point when no stations are published", async () => {
-    const user = userEvent.setup();
     const fetchRiver = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(catchmentTrace())
@@ -944,17 +942,18 @@ describe("measurement explorer", () => {
     expect(fetchRiver).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Published stations" })).not.toBeInTheDocument();
     openPanel("Stations");
-    expect(stationList().getByText("No measurements to show yet")).toBeInTheDocument();
+    expect(stationList().getByText("No measurements yet")).toBeInTheDocument();
     openPanel("Layers");
-    await user.click(screen.getByText("Map sources and coverage"));
-    expect(
-      screen.getByText(/Drainage area overview boundaries are currently unavailable/),
-    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Map sources" })).toHaveAttribute(
+      "href",
+      "/about#sources",
+    );
+    expect(screen.getByRole("link", { name: "OpenFreeMap" })).toBeVisible();
 
     await armTrace();
     mapClick(map);
-    expect(await screen.findByText(/Selected point’s modelled catchment/)).toBeInTheDocument();
-    expect(await screen.findByText("No matching published measurements")).toBeInTheDocument();
+    expect(await screen.findByText(/Modelled catchment/)).toBeInTheDocument();
+    expect(await screen.findByText("No published measurements found")).toBeInTheDocument();
     expect(fetchRiver).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(traceKinds()).toContain("catchment"));
   });
@@ -981,9 +980,7 @@ describe("measurement explorer", () => {
     mapClick(map);
     act(() => mapMock.events.dispatchEvent(new Event("moveend")));
     await user.click(traceButton);
-    expect(
-      screen.getByText("Select a point on a river to trace its upstream catchment."),
-    ).toBeVisible();
+    expect(screen.getByText("Select a river point to trace upstream")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Cancel trace" }));
     mapClick(map);
     expect(fetchRiver).not.toHaveBeenCalled();
@@ -992,7 +989,7 @@ describe("measurement explorer", () => {
     mapClick(map);
     expect(traceButton).toHaveAttribute("aria-pressed", "false");
     mapClick(map, -1.2, 52.6);
-    await screen.findByText("No matching published measurements");
+    await screen.findByText("No published measurements found");
     mapClick(map, -1.2, 52.6);
     act(() => mapMock.events.dispatchEvent(new Event("moveend")));
     expect(fetchRiver).toHaveBeenCalledTimes(2);
@@ -1013,7 +1010,7 @@ describe("measurement explorer", () => {
     expect(currentTraceData()).toEqual(existingOverlay);
     expect(new URLSearchParams(location.search).get("traceLon")).toBe("-1.25000000");
     openPanel("Catchment");
-    expect(screen.getByText("No matching published measurements")).toBeVisible();
+    expect(screen.getByText("No published measurements found")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Clear catchment" }));
     expect(traceKinds()).toEqual([]);
@@ -1277,7 +1274,7 @@ describe("measurement explorer", () => {
     expect(panel.querySelector("time")).toBeVisible();
     expect(request).not.toHaveBeenCalled();
 
-    await user.click(within(panel).getByLabelText("Recent observations for Shardlow flow"));
+    await user.click(within(panel).getByLabelText("Recent changes for Shardlow flow"));
     expect(request).toHaveBeenCalledTimes(1);
     const signal = request.mock.calls[0][1]?.signal;
 
@@ -1327,11 +1324,11 @@ describe("measurement explorer", () => {
     moveArea([-1.5, 52.5, -1, 53]);
     const mapRegion = screen.getByRole("region", { name: "River map" });
     const map = within(mapRegion);
-    const marker = { name: "Rain Lane · Rainfall · Discoverable only" };
+    const marker = { name: "Rain Lane · Rainfall · No published data" };
     await user.pointer({ keys: "[TouchA]", target: await map.findByRole("button", marker) });
     const panel = within(screen.getByRole("region", { name: "Rain Lane" }));
     expect(panel.getByRole("heading")).toHaveFocus();
-    expect(panel.getByText("Observations are currently unavailable in RDP.")).toBeVisible();
+    expect(panel.getByText("No published data")).toBeVisible();
     expect(panel.getByText("Rainfall")).toBeVisible();
     expect(panel.queryByRole("link")).not.toBeInTheDocument();
     expect(map.getByRole("button", { ...marker, pressed: true })).toBeVisible();
@@ -1370,12 +1367,12 @@ describe("measurement explorer", () => {
     await user.click(marker);
     const details = within(document.getElementById(marker.getAttribute("aria-controls")!)!);
     expect(fetchSummary).not.toHaveBeenCalled();
-    const summary = details.getByLabelText("Recent observations for Shardlow flow");
+    const summary = details.getByLabelText("Recent changes for Shardlow flow");
     await user.click(summary);
     const disclosure = within(summary.closest("details")!);
     expect(await disclosure.findByText("21.4 m3/s")).toBeVisible();
-    expect(disclosure.getByText("Not recent")).toBeVisible();
-    expect(disclosure.getByText("Recent changes unavailable")).toBeVisible();
+    expect(disclosure.getByText("Stale")).toBeVisible();
+    expect(disclosure.getByText("No recent reading")).toBeVisible();
     expect(fetchSummary).toHaveBeenCalledExactlyOnceWith(
       "/api/measurements/ea-shardlow-flow/summary",
       { signal: expect.any(AbortSignal) },
@@ -1420,10 +1417,9 @@ describe("measurement explorer", () => {
     await user.type(screen.getByRole("searchbox"), "stone");
     const query = "?a=ea-shardlow-level&b=ea-stone-rainfall";
     openPanel("Compare (2)");
-    expect(selection().getByRole("link", { name: "Open full comparison" })).toHaveAttribute(
-      "href",
-      `/compare${query}`,
-    );
+    expect(
+      selection().getByRole("link", { name: "Compare selected measurements" }),
+    ).toHaveAttribute("href", `/compare${query}`);
     expect(Object.fromEntries(new URLSearchParams(window.location.search))).toMatchObject({
       a: "ea-shardlow-level",
       b: "ea-stone-rainfall",
@@ -1435,7 +1431,7 @@ describe("measurement explorer", () => {
     openPanel("Stations");
     expect(screen.getByRole("searchbox")).toHaveValue("stone");
     openPanel("Compare (2)");
-    expect(screen.getByRole("link", { name: "Open full comparison" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Compare selected measurements" })).toHaveAttribute(
       "href",
       `/compare${query}`,
     );
@@ -1503,7 +1499,7 @@ describe("measurement explorer", () => {
     if (failure === "tiles") {
       const marker = await screen.findByRole("button", { name: /^Shardlow ·/ });
       act(() => mapMock.events.dispatchEvent(new Event("error")));
-      expect(screen.getByText("Some basemap details could not load.")).toBeInTheDocument();
+      expect(screen.getByText("Map partly loaded")).toBeInTheDocument();
       expect(marker).toBeInTheDocument();
     } else {
       expect(await screen.findByRole("alert")).toHaveTextContent("River map unavailable");
@@ -1577,7 +1573,7 @@ describe("measurement explorer", () => {
     expect(mode).toHaveAttribute("aria-pressed", "false");
     mapClick(map);
     expect(fetchTrace).not.toHaveBeenCalled();
-    const station = screen.getByRole("button", { name: "Trace upstream catchment" });
+    const station = screen.getByRole("button", { name: "Trace upstream" });
     station.focus();
     await user.keyboard("{Enter}");
     expect(fetchTrace.mock.calls[0][0]).toBe(
@@ -1585,7 +1581,7 @@ describe("measurement explorer", () => {
     );
     expect(await screen.findByText(/upstream route incomplete/)).toBeInTheDocument();
     await waitFor(() => expect(traceKinds()).toContain("upstream"));
-    expect(screen.getByText(/Snapped sample · 18 m away/)).toBeInTheDocument();
+    expect(screen.getByText(/Matched river point · 18 m away/)).toBeInTheDocument();
     expect(
       screen.getByText(/test-network · 0123456789ab · Synthetic network attribution/),
     ).toBeInTheDocument();
@@ -1673,7 +1669,7 @@ describe("measurement explorer", () => {
         await user.click(button);
       }
       openPanel("Compare (2)");
-      const compare = screen.getByRole("link", { name: "Open full comparison" });
+      const compare = screen.getByRole("link", { name: "Compare selected measurements" });
       const comparisonUrl = compare.getAttribute("href");
       const map = screen.getByRole("region", { name: "River map" });
       await armTrace();
@@ -1703,26 +1699,20 @@ describe("measurement explorer", () => {
           paint: expect.objectContaining({ "line-dasharray": [3, 2] }),
         }),
       );
-      expect(
-        screen.getByText("Selected point’s modelled catchment · 12.5 km²"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Modelled catchment · 12.5 km²")).toBeInTheDocument();
       expect(screen.getByText(/ORN v2.0 GeoPackage/)).toBeInTheDocument();
       if (pourPointOffsetM) {
-        expect(
-          screen.getByText(/25.5 m downstream of the snapped river sample/),
-        ).toBeInTheDocument();
+        expect(screen.getByText(/25.5 m downstream of the matched point/)).toBeInTheDocument();
         expect(traceKinds()).not.toContain("pour-point");
       } else {
-        expect(
-          screen.getByText(/Catchment pour point · at the snapped sample/),
-        ).toBeInTheDocument();
+        expect(screen.getByText(/Catchment outlet · at the matched point/)).toBeInTheDocument();
         expect(currentTraceData().features).toContainEqual({
           type: "Feature",
           properties: { kind: "pour-point" },
           geometry: { type: "Point", coordinates: [-1.32, 52.86] },
         });
       }
-      await screen.findByText("No matching published measurements");
+      await screen.findByText("No published measurements found");
       await user.selectOptions(direction, "downstream");
       expect(await screen.findByRole("checkbox", { name: "Downstream route" })).toBeChecked();
       const upstream = screen.getByRole("checkbox", { name: "Upstream reaches" });
@@ -1799,9 +1789,7 @@ describe("measurement explorer", () => {
     await armTrace();
     mapClick(screen.getByRole("region", { name: "River map" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(
-      screen.queryByRole("region", { name: "Catchment measurements" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Measurements" })).not.toBeInTheDocument();
     expect(traceKinds()).toContain("selected");
     expect(traceKinds()).not.toContain("catchment");
   });
@@ -1873,7 +1861,7 @@ describe("measurement explorer", () => {
     await armTrace();
     mapClick(map);
 
-    const panel = within(await screen.findByRole("region", { name: "Catchment measurements" }));
+    const panel = within(await screen.findByRole("region", { name: "Measurements" }));
     await waitFor(() =>
       expect(traceKinds()).toEqual(expect.arrayContaining(["selected", "catchment"])),
     );
@@ -1883,9 +1871,13 @@ describe("measurement explorer", () => {
     const list = within(
       await panel.findByRole("list", { name: "Stations inside the modelled catchment" }),
     );
+    expect(panel.getByRole("link", { name: "How stations are included" })).toHaveAttribute(
+      "href",
+      "/about#catchments",
+    );
     expect(list.getAllByText("Upstream connection unverified")).toHaveLength(2);
-    expect(list.getByLabelText("Recent observations for Shardlow flow")).toBeInTheDocument();
-    expect(list.queryByLabelText("Recent observations for Stone rainfall")).not.toBeInTheDocument();
+    expect(list.getByLabelText("Recent changes for Shardlow flow")).toBeInTheDocument();
+    expect(list.queryByLabelText("Recent changes for Stone rainfall")).not.toBeInTheDocument();
     expect(
       within(list.getByRole("link", { name: /^Rainfall/ }).closest("li")!).queryByText(
         "Upstream connection unverified",
@@ -1906,7 +1898,7 @@ describe("measurement explorer", () => {
     expect(within(map).getAllByRole("button")).toHaveLength(2);
     expect(mapMock.setLngLat).toHaveBeenCalledWith([-1.28, 52.81]);
     const marker = within(map).getByRole("button", {
-      name: "Stone · Rainfall · Published by RDP · Inside the modelled catchment",
+      name: "Stone · Rainfall · Published · Inside the modelled catchment",
     });
     await user.click(marker);
     const details = document.getElementById(marker.getAttribute("aria-controls")!)!;
@@ -1931,7 +1923,7 @@ describe("measurement explorer", () => {
     expect(fetchHistory).not.toHaveBeenCalled();
     openPanel("Compare (2)");
     const comparison = within(screen.getByRole("region", { name: "Comparison selection" }));
-    const compare = comparison.getByRole("link", { name: "Open full comparison" });
+    const compare = comparison.getByRole("link", { name: "Compare selected measurements" });
     expect(compare).toHaveAttribute("href", "/compare?a=ea-shardlow-level&b=ea-stone-rainfall");
     const chart = within(screen.getByRole("region", { name: "Comparison history" }));
     expect(chart.getByText("Loading 7 days for 2 measurements")).toBeInTheDocument();
@@ -1948,7 +1940,7 @@ describe("measurement explorer", () => {
     expect(chart.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
       /mm · Hourly totals/,
     );
-    await user.click(chart.getByText("Time shifts"));
+    await user.click(chart.getByText("Time offsets"));
     const shifts = chart.getByRole("group", { name: "Stone rainfall" });
     const offset = within(shifts).getByRole("spinbutton", { name: "Offset (minutes)" });
     await user.clear(offset);
@@ -1964,7 +1956,7 @@ describe("measurement explorer", () => {
       "normalised",
     );
     expect(chart.getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
-      /Normalised level \(0–1, unitless\).*Stone rainfall \(\+30 min\).*Hourly totals/,
+      /Relative level \(0–1, unitless\).*Stone rainfall \(\+30 min\).*Hourly totals/,
     );
     expect(fetchHistory).toHaveBeenCalledTimes(2);
     expect(new URLSearchParams(location.search).get("level")).toBe("normalised");
@@ -2048,9 +2040,9 @@ describe("measurement explorer", () => {
       expect.objectContaining({ center: [-1.3, 52.8], zoom: 8.5 }),
     );
     openPanel("Catchment");
-    expect(await screen.findByText(/Selected point’s modelled catchment/)).toBeInTheDocument();
+    expect(await screen.findByText(/Modelled catchment/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Direction" })).toHaveValue("downstream");
-    await screen.findByText("No matching published measurements");
+    await screen.findByText("No published measurements found");
     expect(fetchTrace.mock.calls.map(([url]) => url)).toEqual([
       "/api/river/trace?lon=-1.25000000&lat=52.50000000&direction=downstream",
       "/api/river/trace?lon=-1.25000000&lat=52.50000000&direction=upstream",
@@ -2066,10 +2058,8 @@ describe("measurement explorer", () => {
     openPanel("Compare (2)");
     const chart = within(screen.getByRole("region", { name: "Comparison history" }));
     expect(chart.getByRole("button", { name: "30 days", pressed: true })).toBeInTheDocument();
-    expect(await chart.findByRole("alert")).toHaveTextContent(
-      "Comparison history unavailable right now",
-    );
-    await user.click(chart.getByRole("button", { name: "Try again" }));
+    expect(await chart.findByRole("alert")).toHaveTextContent("Comparison unavailable");
+    await user.click(chart.getByRole("button", { name: "Retry" }));
     expect(await chart.findByText("Showing 30 days for 2 measurements")).toBeInTheDocument();
     expect(fetchHistory.mock.calls.map(([url]) => url)).toEqual(
       Array(2).fill(
@@ -2114,7 +2104,7 @@ describe("measurement explorer", () => {
     expect(chart().getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
       /Stone rainfall \(\+30 min\)/,
     );
-    expect(screen.getByText(/Some measurements in this link/)).toBeInTheDocument();
+    expect(screen.getByText(/Some linked measurements/)).toBeInTheDocument();
     expect(
       fetchHistory.mock.calls.map(([url, options]) => [url, options?.method ?? "GET"]),
     ).toEqual([
@@ -2122,7 +2112,7 @@ describe("measurement explorer", () => {
     ]);
 
     openPanel("Layers");
-    await user.click(screen.getByRole("button", { name: "Copy Explorer link" }));
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
     const url = new URL(
       (screen.getByRole("textbox", { name: "Copy this link" }) as HTMLInputElement).value,
     );
@@ -2135,7 +2125,7 @@ describe("measurement explorer", () => {
     });
     expect(url.hash).toBe("");
     openPanel("Layers");
-    await user.click(screen.getByRole("button", { name: "Copy Explorer link" }));
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
     expect(write).toHaveBeenLastCalledWith(url.href);
     expect(screen.getByText("Link copied")).toBeInTheDocument();
 
@@ -2230,7 +2220,9 @@ describe("measurement explorer", () => {
     expect(chart().getByRole("group", { name: /^Shared timeline/ })).toHaveAccessibleName(
       /Stone rainfall \(\+30 min\)/,
     );
-    const full = screen.getByRole<HTMLAnchorElement>("link", { name: "Open full comparison" });
+    const full = screen.getByRole<HTMLAnchorElement>("link", {
+      name: "Compare selected measurements",
+    });
     expect(new URL(full.href).searchParams.get("from")).toBe(selected[0]);
     expect(new URL(full.href).searchParams.get("ob")).toBe("30");
 
@@ -2253,7 +2245,7 @@ describe("measurement explorer", () => {
     await traverse("back");
 
     openPanel("Layers");
-    await user.click(screen.getByRole("button", { name: "Copy Explorer link" }));
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
     const shared = new URL(copy.mock.calls.at(-1)![0]);
     expect(Object.fromEntries(shared.searchParams)).toMatchObject({
       a: "ea-shardlow-level",
@@ -2332,6 +2324,70 @@ describe("measurement explorer", () => {
     );
   });
 
+  it("shows rainfall and the selected river gauge history together after tracing", async () => {
+    addPublishedPositions();
+    const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
+    const response = await catchmentResults([[stone]]).json();
+    response.data.rainfall = {
+      unavailable: [],
+      status: "available",
+      end: "2026-11-19T12:00:00Z",
+      uncertain: 1,
+      unlocated: 2,
+      inventory: {
+        complete: false,
+        uncertain: 1,
+        sites: [{ name: "Unmonitored site", provider: "environment-agency" }],
+        sources: [],
+      },
+      gauges: [
+        {
+          measurementId: stone.measurementId,
+          freshness: "stale",
+          windows: [
+            {
+              hours: 6,
+              totalMm: 0,
+              expected: 24,
+              eligible: 24,
+              absent: 0,
+              ineligible: 0,
+              convention: "unverified",
+            },
+            {
+              hours: 12,
+              totalMm: null,
+              expected: 48,
+              eligible: 47,
+              absent: 1,
+              ineligible: 0,
+              convention: "unverified",
+            },
+          ],
+        },
+      ],
+      area: null,
+    };
+    const fetchView = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(catchmentTrace())
+      .mockResolvedValueOnce(Response.json(response))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetchView);
+    render(<MeasurementExplorer items={items} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Kegworth / }));
+    fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
+    const panel = within(await screen.findByRole("region", { name: "Catchment rainfall" }));
+    expect(panel.getByText("0 mm")).toBeVisible();
+    expect(panel.getByText(/1 missing/)).toBeVisible();
+    expect(panel.getByText(/stale/)).toBeVisible();
+    expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
+    fireEvent.click(panel.getByText(/Discoverable gauges/));
+    expect(panel.getByText(/Unmonitored site/)).toBeVisible();
+    expect(await panel.findByText("Level history unavailable")).toBeVisible();
+    expect(fetchView.mock.calls[2][0]).toContain("/history?from=2026-11-12");
+  });
+
   it("reopens the trace panel on Back after clearing a station's catchment", async () => {
     addPublishedPositions();
     const fetchRiver = vi
@@ -2340,7 +2396,7 @@ describe("measurement explorer", () => {
     vi.stubGlobal("fetch", fetchRiver);
     render(<MeasurementExplorer items={items} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Shardlow ·/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Trace upstream catchment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
     fireEvent.click(await screen.findByRole("button", { name: "Clear catchment" }));
     expect(screen.getByRole("region", { name: "Shardlow" })).toBeVisible();
 
@@ -2388,12 +2444,12 @@ describe("measurement explorer", () => {
     await armTrace();
     act(() => mapMock.events.dispatchEvent(new Event("load")));
     mapClick(map);
-    await screen.findByRole("region", { name: "Catchment measurements" });
+    await screen.findByRole("region", { name: "Measurements" });
     expect(screen.getByText("Finding measurements")).toBeInTheDocument();
     await armTrace();
     mapClick(map, -1.2, 52.6);
     expect(traceKinds()).toContain("catchment");
-    expect(await screen.findByText("No matching published measurements")).toBeInTheDocument();
+    expect(await screen.findByText("No published measurements found")).toBeInTheDocument();
     expect(fetchRiver.mock.calls[1][1]?.signal?.aborted).toBe(true);
     expect(fetchRiver.mock.calls[3][0]).toBe(
       "/api/river/upstream-measurements?lon=-1.20000000&lat=52.60000000&release=0123456789abcdef",
@@ -2402,10 +2458,10 @@ describe("measurement explorer", () => {
       ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
     )!.measurement;
     await act(async () => finishFirst(catchmentResults([[shardlow]])));
-    expect(screen.getByText("No matching published measurements")).toBeInTheDocument();
-    expect(screen.getByText(/missing or uncertain positions/)).toBeInTheDocument();
-    expect(screen.getByText(/near the catchment boundary/)).toBeInTheDocument();
-    expect(screen.getByText(/network coverage is incomplete/)).toBeInTheDocument();
+    expect(screen.getByText("No published measurements found")).toBeInTheDocument();
+    expect(screen.getByText(/missing or uncertain locations/)).toBeInTheDocument();
+    expect(screen.getByText(/uncertain boundary locations/)).toBeInTheDocument();
+    expect(screen.getByText(/Partial upstream network coverage/)).toBeInTheDocument();
     expect(within(map).getByRole("button", { name: /^Shardlow ·/ })).toBeInTheDocument();
     expect(
       screen.queryByRole("list", { name: "Stations inside the modelled catchment" }),
@@ -2432,7 +2488,7 @@ describe("measurement explorer", () => {
       act(() => mapMock.events.dispatchEvent(new Event("load")));
       await armTrace();
       mapClick(screen.getByRole("region", { name: "River map" }));
-      await screen.findByText("No matching published measurements");
+      await screen.findByText("No published measurements found");
       await waitFor(() => expect(traceKinds()).toContain("catchment"));
 
       await user.selectOptions(screen.getByRole("combobox", { name: "Direction" }), "downstream");
@@ -2440,9 +2496,7 @@ describe("measurement explorer", () => {
         await screen.findByText(status === 200 ? /test-network-next/ : /River network updated/),
       ).toBeInTheDocument();
       await waitFor(() => expect(traceKinds()).not.toContain("catchment"));
-      expect(
-        screen.queryByRole("region", { name: "Catchment measurements" }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Measurements" })).not.toBeInTheDocument();
       expect(mapMock.fitBounds).not.toHaveBeenCalled();
     },
   );
@@ -2462,8 +2516,8 @@ describe("measurement explorer", () => {
     mapClick(screen.getByRole("region", { name: "River map" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Measurement search unavailable");
     await waitFor(() => expect(traceKinds()).toContain("catchment"));
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("No matching published measurements")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No published measurements found")).toBeInTheDocument();
     expect(fetchRiver.mock.calls[2][0]).toBe(fetchRiver.mock.calls[1][0]);
     expect(fetchRiver).toHaveBeenCalledTimes(3);
   });
@@ -2488,10 +2542,8 @@ describe("measurement explorer", () => {
     await armTrace();
     mapClick(map);
 
-    const panel = await screen.findByRole("region", { name: "Catchment measurements" });
-    expect(await within(panel).findByRole("alert")).toHaveTextContent(
-      "Measurement results are for a different catchment",
-    );
+    const panel = await screen.findByRole("region", { name: "Measurements" });
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("Catchment changed");
     await waitFor(() => expect(traceKinds()).toContain("catchment"));
     expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
     expect(
@@ -2499,14 +2551,12 @@ describe("measurement explorer", () => {
     ).not.toBeInTheDocument();
 
     await user.click(within(panel).getByRole("button", { name: "Refresh catchment" }));
-    const refreshed = await screen.findByRole("region", { name: "Catchment measurements" });
+    const refreshed = await screen.findByRole("region", { name: "Measurements" });
     expect(await within(refreshed).findByRole("link", { name: /Water level/ })).toHaveAttribute(
       "href",
       "/measurements/ea-shardlow-level",
     );
-    expect(
-      within(refreshed).getByText("Some matching measurements could not be displayed."),
-    ).toBeInTheDocument();
+    expect(within(refreshed).getByText("Some measurements unavailable")).toBeInTheDocument();
     expect(fetchRiver.mock.calls[2][0]).toBe(fetchRiver.mock.calls[0][0]);
   });
 
@@ -2523,10 +2573,8 @@ describe("measurement explorer", () => {
     await armTrace();
     mapClick(screen.getByRole("region", { name: "River map" }));
 
-    expect(
-      await screen.findByText("Matching measurements could not be displayed"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("No matching published measurements")).not.toBeInTheDocument();
+    expect(await screen.findByText("Matching measurements unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No published measurements found")).not.toBeInTheDocument();
   });
 
   it("refreshes the same river point after discovery reports a retired release", async () => {
@@ -2543,12 +2591,10 @@ describe("measurement explorer", () => {
     await readyTrace();
     await armTrace();
     mapClick(screen.getByRole("region", { name: "River map" }));
-    await screen.findByRole("region", { name: "Catchment measurements" });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The river network release has changed",
-    );
+    await screen.findByRole("region", { name: "Measurements" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("River network updated");
     await user.click(screen.getByRole("button", { name: "Refresh catchment" }));
-    expect(await screen.findByText("No matching published measurements")).toBeInTheDocument();
+    expect(await screen.findByText("No published measurements found")).toBeInTheDocument();
     expect(fetchRiver.mock.calls[2][0]).toBe(fetchRiver.mock.calls[0][0]);
     expect(fetchRiver).toHaveBeenCalledTimes(4);
   });
@@ -2577,7 +2623,7 @@ describe("measurement explorer", () => {
     expect(screen.getByRole("link", { name: "Shardlow Flow" })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /^Kegworth ·/ }));
     expect(fetchTrace.mock.calls[0][1]?.signal?.aborted).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Trace upstream catchment" }));
+    await user.click(screen.getByRole("button", { name: "Trace upstream" }));
     expect(await screen.findByText("River trace timed out")).toBeInTheDocument();
     await act(async () =>
       finishFirst(
@@ -2589,7 +2635,7 @@ describe("measurement explorer", () => {
     expect(screen.getByText("River trace timed out")).toBeInTheDocument();
     expect(screen.queryByText("No river matched this point.")).not.toBeInTheDocument();
     fetchTrace.mockResolvedValueOnce(Response.json({ data: matchedTrace("upstream") }));
-    await user.click(screen.getByRole("button", { name: "Retry trace" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/upstream route incomplete/)).toBeVisible();
     expect(fetchTrace.mock.calls[2][0]).toBe(fetchTrace.mock.calls[1][0]);
     openPanel("Stations");
@@ -2597,11 +2643,11 @@ describe("measurement explorer", () => {
   });
 
   it.each([
-    ["Ambiguous", null, /Several rivers could match/],
+    ["Ambiguous", null, /Several matches/],
     ["NoMatch", null, /No river matched/],
-    ["OutOfCoverage", null, /outside the river network coverage/],
-    ["Matched", { type: "MultiLineString", coordinates: [] }, /No route geometry to display/],
-    ["Matched", null, /No route geometry to display/],
+    ["OutOfCoverage", null, /Outside river network coverage/],
+    ["Matched", { type: "MultiLineString", coordinates: [] }, /Route map unavailable/],
+    ["Matched", null, /Route map unavailable/],
   ])(
     "leaves the map without a route for %s when geometry is %j",
     async (matchStatus, geometry, label) => {
@@ -2736,7 +2782,7 @@ describe("measurement explorer", () => {
     openPanel("Stations");
     await user.type(screen.getByRole("searchbox"), "zzz");
     expect(screen.getByText("No matching measurements")).toBeInTheDocument();
-    expect(screen.getAllByText("No measurements found")[0]).toBeInTheDocument();
+    expect(await screen.findByText("No measurements found")).toHaveAttribute("role", "status");
     const clear = screen.getByRole("link", { name: "Clear search" });
     expect(clear).toHaveAttribute("href", "/");
     await user.click(clear);

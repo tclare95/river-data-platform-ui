@@ -47,6 +47,10 @@ Totals show how many expected intervals or provider labels contributed. Partial 
 - Mobile-first, keyboard-friendly, and no dependence on maps for core navigation.
 - Progressive disclosure for advanced comparisons, derivations and history controls.
 
+## Community pilot
+
+When configured, sign in from a published measurement to follow it. Select a fresh, supported Environment Agency measurement with no published data to request collection. Verify the primary email first. **My measurements** shows follows, review decisions and publication links. A second account can track the same proposal without creating another collection. Operators review pending requests there and complete activation separately. Public browsing and reading remain anonymous.
+
 ## Release and verification
 
 The Explorer capabilities above are merged through [UI #42](https://github.com/tclare95/river-data-platform-ui/pull/42).

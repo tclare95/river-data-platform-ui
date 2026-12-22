@@ -8,7 +8,7 @@ type StateProps = {
   className?: string;
 };
 
-const panel = "rounded-lg border px-5 py-6 sm:px-6";
+const panel = "rounded-lg border px-4 py-3 sm:px-5";
 
 /** Nothing to show: no results, no observations, nothing published. */
 export function EmptyState({ title, children, action, className }: StateProps) {

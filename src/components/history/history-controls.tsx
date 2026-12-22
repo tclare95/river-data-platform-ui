@@ -72,13 +72,13 @@ export function CoverageNote({ coverage }: { coverage: Coverage }) {
   const gaps = knownGaps(coverage);
   return (
     <div className="text-sm text-ink-muted">
-      {coverage.status === "complete" ? (
-        <p>Coverage verified complete for this period.</p>
-      ) : coverage.status === "unknown" ? (
-        <p>This record hasn’t been verified as complete.</p>
-      ) : (
-        <p>Part of this period has no data.</p>
-      )}
+      <a className="link" href="/about#coverage">
+        {coverage.status === "complete"
+          ? "Complete coverage"
+          : coverage.status === "unknown"
+            ? "Coverage unverified"
+            : "Partial coverage"}
+      </a>
       {gaps.length > 0 ? (
         <ul className="mt-1 list-disc pl-5">
           {gaps.map((gap) => (

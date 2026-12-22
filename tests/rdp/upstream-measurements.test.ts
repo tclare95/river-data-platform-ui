@@ -180,11 +180,52 @@ describe("upstream measurements application route", () => {
     expect(body.data.data[0].measurements).toHaveLength(2);
     expect(transport.mock.calls[0][0]).toMatchObject({
       path: UPSTREAM_MEASUREMENTS_PATH,
-      query,
+      query: { ...query, rainfall: "true" },
       maxResponseBytes: 4 * 1024 * 1024,
       signal: expect.any(AbortSignal),
     });
     expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it("projects observed windows and filters unapproved inventory sources", async () => {
+    const windows = [6, 12, 24, 48, 72, 168].map((hours) => ({
+      hours,
+      expected: hours * 4,
+      eligible: hours * 4,
+      absent: 0,
+      ineligible: 0,
+      totalMm: 0,
+      convention: "unverified",
+    }));
+    const rainfall = {
+      status: "available",
+      end: at,
+      uncertain: 1,
+      unlocated: 0,
+      area: null,
+      inventory: {
+        complete: false,
+        uncertain: 1,
+        sites: [
+          { name: "Private location", provider: "unapproved" },
+          { name: "Rain station", provider: "environment-agency" },
+        ],
+        sources: [{ providerId: "environment-agency", status: "fresh" }],
+      },
+      gauges: [{ measurementId: "ea-example-rain", freshness: "fresh", latestLabel: at, windows }],
+    };
+    stub({ ...available(), rainfall });
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    const data = (await response.json()).data.rainfall;
+    expect(data.gauges[0].windows).toEqual(windows);
+    expect(data.inventory.sites).toEqual([
+      { name: "Rain station", provider: "environment-agency" },
+    ]);
+    windows[0].eligible--;
+    windows[0].absent++;
+    stub({ ...available(), rainfall });
+    expect((await GET(request())).status).toBe(503);
   });
 
   it("projects all 500 measurements allowed by managed publication", async () => {
@@ -235,7 +276,7 @@ describe("upstream measurements application route", () => {
       },
     });
     expect(transport).toHaveBeenCalledOnce();
-    expect(transport.mock.calls[0][0].query).toEqual({ lon, lat });
+    expect(transport.mock.calls[0][0].query).toEqual({ lon, lat, rainfall: "true" });
   });
 
   it.each([

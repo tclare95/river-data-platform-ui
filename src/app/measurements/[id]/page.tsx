@@ -1,3 +1,4 @@
+import { MeasurementAction } from "@/components/community";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -76,17 +77,15 @@ function Provenance({
   const notAvailable = <span className="text-ink-muted">Not available</span>;
   return (
     <details className="mt-4">
-      <summary className="cursor-pointer py-2 font-medium text-accent">
-        Source and collection
-      </summary>
+      <summary className="cursor-pointer py-2 font-medium text-accent">Source and timing</summary>
       <dl className="mt-1 divide-y divide-line">
-        <Fact term={latest?.kind === "period_total" ? "Latest period label" : "Latest observed"}>
+        <Fact term={latest?.kind === "period_total" ? "Latest period label" : "Last reading"}>
           {observedAt ? <Time value={observedAt} /> : notAvailable}
         </Fact>
-        <Fact term="Latest stored by RDP">
+        <Fact term="Last saved">
           {health?.lastPersistedAt ? <Time value={health.lastPersistedAt} /> : notAvailable}
         </Fact>
-        <Fact term="Last source request">
+        <Fact term="Source last checked">
           {health?.lastAttemptAt ? (
             <>
               <Time value={health.lastAttemptAt} /> · {SOURCE_STATE[health.sourceState]}
@@ -103,10 +102,18 @@ function Provenance({
             </a>
           </Fact>
         ) : null}
+        <Fact term="Type">{parameterLabel(measurement.parameter)}</Fact>
+        <Fact term="Unit">{measurement.unit}</Fact>
+        {datumSummary(measurement) ? (
+          <Fact term="Datum">{datumLabel(measurement.datum)}</Fact>
+        ) : null}
         <Fact term="Measurement ID">
           <code className="text-sm break-all">{measurement.measurementId}</code>
         </Fact>
       </dl>
+      <Link className="link text-sm" href="/about#readings">
+        Reading times and quality
+      </Link>
     </details>
   );
 }
@@ -131,9 +138,7 @@ function LatestSection({
     return (
       <section aria-labelledby="latest">
         {heading("Latest reading")}
-        <ErrorState title="Latest reading unavailable right now" className="mt-3">
-          Please try again in a few minutes.
-        </ErrorState>
+        <ErrorState title="Reading unavailable" className="mt-3" />
       </section>
     );
   }
@@ -141,9 +146,7 @@ function LatestSection({
     return (
       <section aria-labelledby="latest">
         {heading("Latest reading")}
-        <EmptyState title="No observations collected" className="mt-3">
-          This measurement is published, but no readings have been collected yet.
-        </EmptyState>
+        <EmptyState title="No readings yet" className="mt-3" />
       </section>
     );
   }
@@ -171,11 +174,8 @@ function LatestSection({
         {view.freshness !== "fresh" ? (
           <p className="mt-3 font-medium">
             {FRESHNESS_LABEL[view.freshness]}
-            {stale ? (
-              <span className="font-normal text-ink-muted">
-                {" "}
-                · {age ? `${age} old when checked. ` : ""}No newer reading has been collected.
-              </span>
+            {age ? (
+              <span className="font-normal text-ink-muted"> · {age} old when checked</span>
             ) : null}
           </p>
         ) : null}
@@ -226,7 +226,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
 
   const back = (
     <Link href="/" className="link text-sm">
-      All measurements
+      Back to map
     </Link>
   );
 
@@ -234,12 +234,9 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
     return (
       <PageMain>
         {back}
-        <div className="mt-4">
+        <div role="alert" className="mt-4">
           <PageHeader title="Measurement unavailable" />
         </div>
-        <ErrorState title="This measurement can’t be loaded right now" className="mt-8">
-          Please try again in a few minutes.
-        </ErrorState>
       </PageMain>
     );
   }
@@ -260,14 +257,13 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
           <h2 id="recent-changes" className="text-lg font-semibold tracking-tight">
             Recent changes
           </h2>
-          <div className="rounded-lg border border-line bg-surface px-5 py-4 sm:px-6">
-            <Suspense fallback={<LoadingState label="Loading recent changes" lines={2} />}>
-              <RecentChanges
-                measurement={measurement}
-                summary={loadObservationSummary(measurement, latest)}
-              />
-            </Suspense>
-          </div>
+
+          <Suspense fallback={<LoadingState label="Loading recent changes" lines={2} />}>
+            <RecentChanges
+              measurement={measurement}
+              summary={loadObservationSummary(measurement, latest)}
+            />
+          </Suspense>
         </section>
       ) : null}
     </div>
@@ -277,6 +273,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
       {back}
       <div className="mt-4">
         <PageHeader title={`${measurement.name} ${type.toLowerCase()}`} description={summary} />
+        <MeasurementAction action="follow" target={measurement.measurementId} />
       </div>
       {mode === "fixture" ? <FixtureNote className="mt-4" /> : null}
 
@@ -293,7 +290,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
             prefetch={false}
             className="link text-sm"
           >
-            Compare with another measurement
+            Compare
           </Link>
         </p>
       </div>
@@ -305,9 +302,6 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
           Details
         </h2>
         <dl className="mt-1 divide-y divide-line">
-          <Fact term="Type">{type}</Fact>
-          <Fact term="Unit">{measurement.unit}</Fact>
-          {datum ? <Fact term="Datum">{datumLabel(measurement.datum)}</Fact> : null}
           <Fact term="Reporting">
             {cadenceLabel(
               measurement.kind,
