@@ -239,6 +239,8 @@ Clerk proxy middleware leaves public paths open. Server actions authenticate the
 
 The area adapter exposes a lowercase SHA-256 hex key over UTF-8 `providerId:providerMeasureId` for supported unpublished measurements in fresh EA inventory at unique stations without reported issues. The key identifies the target and grants no permissions. The service resolves it again before admission. The account page links published IDs through the existing measurement detail route. Refresh to see new decisions.
 
+Follows are server-side bookmarks of published measurements, as defined in [RDP follow semantics](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#follow-semantics). `MeasurementAction` adds them on station and measurement pages, and `/account` lists and removes them. Keep device-local favourites and views in separate storage and components. Never send them through `changeMeasurement` or merge them on sign-in. `tests/fixtures/community-journey.json` is an identical copy of the RDP wire fixture, so change both together.
+
 Configure the backend first using [the RDP community guide](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md). A full sign-in smoke test needs a Clerk development instance, the matching community stage and populated inventory. The local fixture data mode intentionally avoids those dependencies.
 
 ## Deployment configuration
