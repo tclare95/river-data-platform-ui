@@ -74,6 +74,11 @@ export function SummaryHistory({
   const y = (v: number) =>
     high === low ? (rain ? 156 : 80) : 156 - (150 * (v - low)) / (high - low);
   const width = 800 / buckets.length;
+  // Eligible equals reported except for rainfall amounts excluded by quality.
+  const incomplete = (b: AggregateHistory["buckets"][number]) => b.eligible < b.expected;
+  const missing = buckets.filter(incomplete).length;
+  const count = (b: AggregateHistory["buckets"][number]) =>
+    `${b.eligible.toLocaleString("en-GB")} of ${b.expected.toLocaleString("en-GB")} ${rain ? "usable readings" : "readings"}`;
   const label = (s: string) =>
     resolution === "hour" ? s.slice(0, 16).replace("T", " ") : s.slice(0, 10);
   return (
@@ -103,11 +108,19 @@ export function SummaryHistory({
           <svg
             role="img"
             aria-label={rain ? "Rainfall totals" : "Observed range and mean"}
-            viewBox="0 0 800 162"
+            viewBox="0 0 800 174"
             className="w-full text-accent"
           >
             {buckets.map((b, i) => {
               const x = (i + 0.5) * width;
+              const mark = incomplete(b) ? (
+                <path
+                  data-incomplete
+                  className="text-ink"
+                  fill="currentColor"
+                  d={`M${x - Math.min(5, width * 0.4)} 172h${Math.min(10, width * 0.8)}L${x} 163Z`}
+                />
+              ) : null;
               if (b.total !== null)
                 return (
                   <rect
@@ -119,16 +132,23 @@ export function SummaryHistory({
                     height={Math.max(1, 156 - y(b.total))}
                   >
                     {/* One string: React renders an empty title for several children. */}
-                    <title>{`${label(b.from)} · ${format(b.total)} mm`}</title>
+                    <title>{`${label(b.from)} · ${format(b.total)} mm · ${count(b)}`}</title>
                   </rect>
                 );
-              if (b.mean === null || b.minimum === null || b.maximum === null) return null;
+              if (b.mean === null || b.minimum === null || b.maximum === null)
+                return mark ? (
+                  <g key={i}>
+                    <title>{`${label(b.from)} · ${rain ? "no total" : "no readings"} · ${count(b)}`}</title>
+                    {mark}
+                  </g>
+                ) : null;
               return (
                 <g key={i}>
-                  <title>{`${label(b.from)} · ${format(b.minimum)} – ${format(b.maximum)}, mean ${format(b.mean)}`}</title>
+                  <title>{`${label(b.from)} · ${format(b.minimum)} – ${format(b.maximum)}, mean ${format(b.mean)} · ${count(b)}`}</title>
                   <path
                     stroke="currentColor"
                     strokeOpacity=".4"
+                    strokeDasharray={mark ? "5 4" : undefined}
                     strokeWidth={width * 0.68}
                     d={`M${x} ${y(b.minimum)}V${y(b.maximum)}`}
                   />
@@ -137,6 +157,7 @@ export function SummaryHistory({
                     strokeWidth="2"
                     d={`M${x - width * 0.4} ${y(b.mean)}h${width * 0.8}`}
                   />
+                  {mark}
                 </g>
               );
             })}
@@ -149,7 +170,13 @@ export function SummaryHistory({
       ) : (
         <EmptyState title={rain ? "No complete rainfall periods" : "No readings in this range"} />
       )}
-      <CoverageNote coverage={coverage} />
+      {missing > 0 ? (
+        <p>
+          <span aria-hidden="true">▲ </span>
+          <span>{`${missing} of ${buckets.length} periods incomplete`}</span>
+        </p>
+      ) : null}
+      <CoverageNote coverage={coverage} utc />
       <p className="text-ink-muted">Retrieved {retrievedAt.slice(0, 16).replace("T", " ")} UTC</p>
       <details>
         <summary className="cursor-pointer text-accent">Period details ({buckets.length})</summary>

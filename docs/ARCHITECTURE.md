@@ -284,8 +284,8 @@ Historical EA rainfall retains the provider quality and completeness flags. The 
 
 Measurement detail links use `?range=hour|day|week|month` for 168 hours, 365 days, 156 Monday weeks or 36 months.
 They request whole elapsed UTC buckets in one signed observations call with `resolution`. The adapter validates the
-series, bounds, counts, unit, datum and rainfall completeness and rejects truncated responses. No summary response
-cache or automatic raw fallback. Fixture mode derives the same views from synthetic samples. Rainfall groups native
+series, bounds, counts, unit, datum and rainfall completeness and rejects truncated responses. Identical requests share one
+read, cached for a minute. At most two summaries run per instance, so short reads keep free slots. No raw fallback. Fixture mode derives the same views from synthetic samples. Rainfall groups native
 labels, so check the convention column before interpreting a physical period. Existing raw ranges, recent changes and
 comparison retain their separate short windows.
 

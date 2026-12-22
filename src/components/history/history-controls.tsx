@@ -68,8 +68,14 @@ export function RangeNav({
 }
 
 /** RDP's coverage verdict in plain words. Unknown is never presented as complete. */
-export function CoverageNote({ coverage }: { coverage: Coverage }) {
+export function CoverageNote({ coverage, utc = false }: { coverage: Coverage; utc?: boolean }) {
   const gaps = knownGaps(coverage);
+  const time = (value: string) =>
+    utc ? (
+      <time dateTime={value}>{`${value.slice(0, 16).replace("T", " ")} UTC`}</time>
+    ) : (
+      <Time value={value} />
+    );
   return (
     <div className="text-sm text-ink-muted">
       <a className="link" href="/about#coverage">
@@ -83,7 +89,7 @@ export function CoverageNote({ coverage }: { coverage: Coverage }) {
         <ul className="mt-1 list-disc pl-5">
           {gaps.map((gap) => (
             <li key={gap.from}>
-              {GAP_REASON[gap.reason]}: <Time value={gap.from} /> to <Time value={gap.to} />
+              {GAP_REASON[gap.reason]}: {time(gap.from)} to {time(gap.to)}
             </li>
           ))}
         </ul>

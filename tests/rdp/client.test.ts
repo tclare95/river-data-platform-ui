@@ -128,6 +128,59 @@ describe("RDP client", () => {
   });
 });
 
+describe("summaries", () => {
+  function held() {
+    const fixture = createFixtureTransport(() => Date.now());
+    const release: Array<() => void> = [];
+    const transport = vi.fn(async (request: RdpRequest) => {
+      if (request.query.resolution) await new Promise<void>((resolve) => release.push(resolve));
+      return fixture(request);
+    });
+    const client = createRdpClient({
+      mode: "fixture",
+      transport,
+      log: () => undefined,
+      ratePerSecond: Number.POSITIVE_INFINITY,
+    });
+    const summaries = () => transport.mock.calls.filter(([r]) => r.query.resolution).length;
+    return { client, release, summaries };
+  }
+
+  it("leaves shared slots for the latest reading while summaries are saturated", async () => {
+    const { client, release, summaries } = held();
+    const reads = (["hour", "day", "week", "month"] as const).map((resolution) =>
+      client.getAggregate("ea-colwick-level", resolution),
+    );
+    await vi.waitFor(() => expect(summaries()).toBe(2));
+    await expect(client.getLatest(["ea-colwick-level"])).resolves.toBeDefined();
+    expect(summaries()).toBe(2);
+    for (let i = 0; i < 4; i++) {
+      await vi.waitFor(() => expect(release.length).toBeGreaterThan(i));
+      release[i]();
+    }
+    await expect(Promise.all(reads)).resolves.toHaveLength(4);
+  });
+
+  it("shares identical requests and never caches a failure", async () => {
+    const { client, release, summaries } = held();
+    const reads = [1, 2, 3].map(() => client.getAggregate("ea-colwick-level", "month"));
+    await vi.waitFor(() => expect(release).toHaveLength(1));
+    release[0]();
+    await Promise.all(reads);
+    await client.getAggregate("ea-colwick-level", "month");
+    expect(summaries()).toBe(1);
+
+    const failure = setup();
+    const path = "/v1/measurements/ea-colwick-level/observations";
+    failure.failing.add(path);
+    await expect(failure.client.getAggregate("ea-colwick-level", "month")).rejects.toMatchObject({
+      code: "STORAGE_UNAVAILABLE",
+    });
+    failure.failing.delete(path);
+    await expect(failure.client.getAggregate("ea-colwick-level", "month")).resolves.toBeDefined();
+  });
+});
+
 describe("upstream limiter", () => {
   const unlimited = { ratePerSecond: Number.POSITIVE_INFINITY, burst: 1 };
 

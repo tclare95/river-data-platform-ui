@@ -20,7 +20,14 @@ const NOW = Date.parse("2026-11-19T12:07:00Z");
 type Body = { data: Array<Record<string, unknown>>; meta: Record<string, unknown> };
 
 function useClient(transport: RdpTransport) {
-  const client = createRdpClient({ mode: "fixture", transport, log: () => undefined });
+  const client = createRdpClient({
+    mode: "fixture",
+    transport,
+    now: () => NOW,
+    // The frozen clock never refills a token bucket.
+    ratePerSecond: Number.POSITIVE_INFINITY,
+    log: () => undefined,
+  });
   getClient = () => client;
 }
 
@@ -169,6 +176,35 @@ describe("measurement history on the detail page", () => {
     },
   );
 
+  it("marks a sparse period, counts it and gives reviewed gaps in UTC", async () => {
+    useClient(
+      withHistory(
+        edited((body) => {
+          Object.assign(body.data[7], { reported: 3, eligible: 3 });
+          body.meta.coverage = {
+            status: "partial",
+            // Midnight UTC is 01:00 in UK summer time.
+            gaps: [
+              {
+                from: "2026-06-01T00:00:00.0000000Z",
+                to: "2026-06-02T00:00:00.0000000Z",
+                reason: "source_outage",
+              },
+            ],
+          };
+        }),
+      ),
+    );
+    const region = await renderDetail("ea-shardlow-level", "month");
+    const chart = await within(region).findByRole("img");
+    expect(within(region).getByText("1 of 36 periods incomplete")).toBeInTheDocument();
+    expect(chart.querySelectorAll("[data-incomplete]")).toHaveLength(1);
+    expect(chart.querySelectorAll("title")[7]).toHaveTextContent(/ · 3 of 2,\d{3} readings$/);
+    expect(within(region).getByText(/^Source outage/)).toHaveTextContent(
+      "2026-06-01 00:00 UTC to 2026-06-02 00:00 UTC",
+    );
+  });
+
   it("shows no readings only when RDP answered and stored nothing", async () => {
     const region = within(await renderDetail("ea-kegworth-level", "month"));
     expect(await region.findByText("No readings in this range")).toBeInTheDocument();
@@ -257,7 +293,9 @@ describe("measurement history on the detail page", () => {
       }),
     );
     const history = await renderDetail("ea-shardlow-level");
-    expect(await within(history).findByText("Too many readings for 7 days")).toBeVisible();
+    expect(
+      await within(history).findByText("Too many readings for 7 days", { ignore: "[role=status]" }),
+    ).toBeVisible();
     expect(within(history).queryByRole("img")).toBeNull();
   });
 
