@@ -44,7 +44,7 @@ export function stationMarkerButton(
   button.type = "button";
   button.className = markerButtonClasses;
   button.setAttribute("aria-pressed", String(selected));
-  if (selected) button.style.zIndex = "1";
+  if (selected) button.style.zIndex = "2";
   const types =
     type === "multiple"
       ? `Multiple types (${parameters.map((parameter) => (parameter === "level" || parameter === "flow" || parameter === "rainfall" ? measurementTypes[parameter] : parameter)).join(", ")})`
@@ -84,6 +84,8 @@ export function setStationMarkerLabel(button: HTMLButtonElement, label: string |
     button.title = title;
     button.setAttribute("aria-label", title);
   }
+  // Keep neighbouring markers from covering the reading.
+  button.classList.toggle("z-1", Boolean(label));
   if (!label) {
     annotation?.remove();
     return;
@@ -94,8 +96,9 @@ export function setStationMarkerLabel(button: HTMLButtonElement, label: string |
   }
   const span = document.createElement("span");
   span.dataset.markerLabel = "";
+  // Above the marker, so the mobile station sheet does not cover a centred gauge's reading.
   span.className =
-    "absolute top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink shadow-sm";
+    "absolute bottom-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink shadow-sm";
   span.textContent = label;
   span.setAttribute("aria-hidden", "true");
   button.append(span);
