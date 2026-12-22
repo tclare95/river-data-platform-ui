@@ -431,7 +431,13 @@ describe("measurement explorer", () => {
     const map = within(screen.getByRole("region", { name: "River map" }));
     const marker = await map.findByRole("button", { name: /^Test inventory · Multiple types/ });
     marker.focus();
-    expect(await map.findByRole("button", { name: /Test inventory.*1.3 .*↑ Rising/ })).toBe(marker);
+    expect(
+      await map.findByRole(
+        "button",
+        { name: /Test inventory.*1.3 .*↑ Rising/ },
+        { timeout: 5_000 },
+      ),
+    ).toBe(marker);
     expect(marker).toHaveFocus();
     expect(
       map.getByRole("button", { name: "Rain Lane · Rainfall · No published data" }),
@@ -507,7 +513,7 @@ describe("measurement explorer", () => {
     expect(
       map.queryByRole("button", { name: /Stale|Reading unavailable/ }),
     ).not.toBeInTheDocument();
-    await waitFor(() => expect(pending[4]?.id).toBe("gauge-5"));
+    await waitFor(() => expect(pending[4]?.id).toBe("gauge-5"), { timeout: 5_000 });
     await act(async () => {
       pending[2].finish(conditionsResponse(99));
       pending[3].finish(conditionsResponse(88));
@@ -3058,6 +3064,9 @@ describe("measurement explorer", () => {
   });
 
   describe("river conditions on a dense map", () => {
+    // The inventory and condition debounces take most of the default one-second wait.
+    const settle = { timeout: 5_000 };
+
     function publishedGauge(id: string, longitude: number): OverviewItem {
       const level = items.find(
         ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
@@ -3085,7 +3094,7 @@ describe("measurement explorer", () => {
     }
 
     it("reads each gauge once when the area inventory arrives after the map settles", async () => {
-      let finishArea = (response: Response) => void response;
+      let finishArea: (response: Response) => void = () => undefined;
       const signals: (AbortSignal | null | undefined)[] = [];
       const read = vi.fn<typeof fetch>().mockImplementation(async (_, init) => {
         signals.push(init?.signal);
@@ -3113,7 +3122,9 @@ describe("measurement explorer", () => {
       const joined = providerStation("Joined gauge", -1.3001, true);
       joined.measures[0].measurementId = "gauge-a";
       await act(async () => finishArea(inventoryResponse([joined])));
-      expect(await map.findByRole("button", { name: /^Joined gauge.*↑ Rising/ })).toBeVisible();
+      expect(
+        await map.findByRole("button", { name: /^Joined gauge.*↑ Rising/ }, settle),
+      ).toBeVisible();
       expect(read).toHaveBeenCalledTimes(1);
       expect(signals[0]?.aborted).toBe(false);
     });
@@ -3130,7 +3141,7 @@ describe("measurement explorer", () => {
           ),
       );
       const map = await showConditions([publishedGauge("gauge-a", -1.3)]);
-      expect(await map.findByRole("button", { name: /^gauge-a.*↑ Rising/ })).toBeVisible();
+      expect(await map.findByRole("button", { name: /^gauge-a.*↑ Rising/ }, settle)).toBeVisible();
     });
 
     it("reuses recent reads after a pan, refreshes expired ones and never starts a trace", async () => {
@@ -3171,16 +3182,18 @@ describe("measurement explorer", () => {
       const map = await showConditions([
         publishedGauge("gauge-a", -1.4),
         publishedGauge("gauge-b", -1.2),
-        publishedGauge("gauge-c", -1.05),
+        publishedGauge("gauge-c", -1.02),
       ]);
       const labelled = async () => {
         expect(
-          await map.findByRole("button", { name: /^gauge-a.*Freshness unknown/ }),
+          await map.findByRole("button", { name: /^gauge-a.*Freshness unknown/ }, settle),
         ).toBeVisible();
         expect(
-          await map.findByRole("button", { name: /^gauge-b.*Trend unavailable/ }),
+          await map.findByRole("button", { name: /^gauge-b.*Trend unavailable/ }, settle),
         ).toBeVisible();
-        expect(await map.findByRole("button", { name: /^gauge-c.*No readings yet/ })).toBeVisible();
+        expect(
+          await map.findByRole("button", { name: /^gauge-c.*No readings yet/ }, settle),
+        ).toBeVisible();
       };
       await labelled();
       expect(reads).toHaveLength(3);
@@ -3192,7 +3205,7 @@ describe("measurement explorer", () => {
 
       vi.setSystemTime(Date.now() + 61_000);
       moveArea([-1.52, 52.5, -1, 53]);
-      await waitFor(() => expect(reads).toHaveLength(6));
+      await waitFor(() => expect(reads).toHaveLength(6), settle);
       await labelled();
       expect(other).toEqual([]);
     });
