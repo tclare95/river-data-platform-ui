@@ -108,12 +108,14 @@ export function useConditionsMap(
   map: MapLibreMap | undefined,
   enabled: boolean,
   gauges: readonly Gauge[],
+  gaugesSettled: boolean,
 ) {
   const cache = useRef(new Map<string, CacheEntry>());
-  // Inventory refreshes can recreate an otherwise identical set of candidates.
+  // Inventory refreshes can recreate an otherwise identical set of candidates. Wait for the area
+  // inventory, because a changed set cancels reads that have already reached the server.
   const gaugeKey = useMemo(
     () =>
-      enabled && gauges.length
+      enabled && gaugesSettled && gauges.length
         ? JSON.stringify(
             gauges.map(({ measurement, position, selected }) => [
               measurement.measurementId,
@@ -123,7 +125,7 @@ export function useConditionsMap(
             ]),
           )
         : "",
-    [enabled, gauges],
+    [enabled, gaugesSettled, gauges],
   );
   const readVisibleGauges = useEffectEvent((map: MapLibreMap) => nearbyGauges(map, gauges));
   const [view, setView] = useState<{
