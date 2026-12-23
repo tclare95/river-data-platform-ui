@@ -1,3 +1,4 @@
+import { RAINFALL_MAP_PERIODS, type RainfallMapPeriod } from "./rainfall-map";
 import { measurementTypes, stationAvailability, type StationFilters } from "./station-markers";
 
 export const GB_BOUNDS: [[number, number], [number, number]] = [
@@ -15,12 +16,16 @@ export function singleParam(params: SearchParams, name: string) {
   return values.length > 1 ? values : values[0];
 }
 
+/** River conditions or one rainfall accumulation period. The map shows at most one. */
+export type MapOverlay = "conditions" | RainfallMapPeriod;
+
 export type MapContext = {
   station?: string;
   inventory?: string;
   inventoryPosition?: [number, number];
   showStations?: boolean;
   filters?: StationFilters;
+  overlay?: MapOverlay;
   view?: { center: [number, number]; zoom: number };
   trace?: {
     point: [number, number];
@@ -49,6 +54,7 @@ export function readMapContext(params: SearchParams): MapContext {
   const inventoryLat = decimal(get("inventoryLat"), -85, 85);
   const mapType = get("mapType");
   const mapAvailability = get("mapAvailability");
+  const overlay = get("mapOverlay");
   const traceLon = decimal(get("traceLon"), -180, 180);
   const traceLat = decimal(get("traceLat"), -90, 90);
   const direction = get("direction");
@@ -76,6 +82,11 @@ export function readMapContext(params: SearchParams): MapContext {
           ? (mapAvailability as StationFilters["availability"])
           : "",
     },
+    overlay:
+      typeof overlay === "string" &&
+      (overlay === "conditions" || Object.hasOwn(RAINFALL_MAP_PERIODS, overlay))
+        ? (overlay as MapOverlay)
+        : undefined,
     view:
       lon !== undefined && lat !== undefined && (get("zoom") === undefined || zoom !== undefined)
         ? { center: [lon, lat], zoom: zoom ?? LOCATION_ZOOM }
@@ -112,6 +123,7 @@ export function mapSelectionParams({
   inventoryPosition,
   showStations,
   filters,
+  overlay,
   trace,
 }: MapContext) {
   const hidden = trace?.hiddenRoutes;
@@ -123,6 +135,7 @@ export function mapSelectionParams({
     stations: showStations === undefined ? undefined : showStations ? "show" : "hide",
     mapType: filters?.type || undefined,
     mapAvailability: filters?.availability || undefined,
+    mapOverlay: overlay,
     tracing: undefined, // Drop the legacy mode parameter when writing Explorer state.
     traceLon: trace?.point[0].toFixed(8),
     traceLat: trace?.point[1].toFixed(8),

@@ -10,6 +10,7 @@ import { createRdpClient } from "@/lib/rdp/client";
 import { createFixtureTransport } from "@/lib/rdp/fixture";
 import { GB_BOUNDS, MAX_MAP_ZOOM } from "@/lib/map-context";
 import { readExplorerState } from "@/lib/explorer-state";
+import { deviceStore, favouriteQuery, SAVED_STORAGE_KEY } from "@/lib/saved";
 import type { OverviewItem } from "@/lib/overview";
 import { publicMeasurements, toPublicLatest, toPublicMeasurement } from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
@@ -3061,6 +3062,246 @@ describe("measurement explorer", () => {
     openPanel("Stations");
     expect(screen.getByRole("searchbox")).toHaveValue("shardlow");
     expect(links()).toEqual(["Shardlow Flow"]);
+  });
+
+  describe("saved on this device", () => {
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    const savedPanel = () => within(screen.getByRole("region", { name: "Saved" }));
+    const params = () => Object.fromEntries(new URLSearchParams(location.search));
+    async function traverse(direction: "back" | "forward") {
+      await act(async () => {
+        const popped = new Promise((resolve) =>
+          window.addEventListener("popstate", resolve, { once: true }),
+        );
+        history[direction]();
+        await popped;
+      });
+    }
+    const requests = () =>
+      vi.mocked(fetch).mock.calls.map(([url, options]) => ({
+        path: String(url).split("?")[0],
+        method: options?.method ?? "GET",
+      }));
+
+    const fullView =
+      "/?lon=-1.250000&lat=52.700000&zoom=10.500&stations=hide&mapType=level&mapOverlay=72h" +
+      "&traceLon=-1.25000000&traceLat=52.50000000&direction=upstream&hide=upstream" +
+      "&rain=hourly&a=ea-shardlow-level&b=ea-stone-rainfall&ob=30&range=30d";
+
+    it("restores viewport, layers, comparison and trace after a reload, and supports Back and Forward", async () => {
+      addPublishedPositions();
+      vi.mocked(fetch).mockImplementation(async (url) =>
+        String(url).startsWith("/api/river/trace") ? catchmentTrace() : historyResponse(url),
+      );
+      window.history.replaceState(null, "", fullView);
+      const user = userEvent.setup();
+      const { unmount } = render(<MeasurementExplorer items={items} />);
+      await screen.findByText(/River matched/);
+      const saving = params();
+      openPanel("Saved");
+      vi.mocked(fetch).mockClear();
+      await user.type(savedPanel().getByRole("textbox", { name: "View name" }), "My secret{Enter}");
+      expect(savedPanel().getByText("View saved on this device")).toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(location.href).not.toContain("secret");
+
+      unmount();
+      window.history.replaceState(null, "", "/?lon=-3.000000&lat=55.000000&zoom=7.000");
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      openPanel("Saved");
+      vi.mocked(fetch).mockClear();
+      await user.click(savedPanel().getByRole("button", { name: "My secret" }));
+      expect(await screen.findByText(/River matched/)).toBeVisible();
+      await waitFor(() => expect(params()).toEqual(saving));
+      expect(location.href).not.toContain("secret");
+      expect(mapMock.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ center: [-1.25, 52.7], zoom: 10.5 }),
+      );
+      expect(screen.getByRole("region", { name: "Catchment" })).toHaveFocus();
+      openPanel("Layers");
+      expect(screen.getByRole("combobox", { name: "Rainfall accumulation" })).toHaveValue("72h");
+      expect(screen.getByRole("button", { name: "River conditions" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      openPanel("Compare (2)");
+      await waitFor(() =>
+        expect(fetch).toHaveBeenCalledWith(
+          "/api/measurements/comparison?a=ea-shardlow-level&b=ea-stone-rainfall&range=30d",
+          expect.anything(),
+        ),
+      );
+      for (const { path, method } of requests()) {
+        expect(method).toBe("GET");
+        expect(path).toMatch(
+          /^\/api\/(river\/(trace|upstream-measurements)|discovery\/area|measurements\/(comparison|rainfall-map))$/,
+        );
+      }
+
+      await traverse("back");
+      await readyTrace();
+      expect(params()).toEqual({ lon: "-3.000000", lat: "55.000000", zoom: "7.000" });
+      openPanel("Layers");
+      expect(screen.getByRole("combobox", { name: "Rainfall accumulation" })).toHaveValue("");
+      await traverse("forward");
+      await waitFor(() => expect(params()).toEqual(saving));
+      expect(await screen.findByText(/River matched/)).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Rainfall accumulation" })).toHaveValue("72h");
+    });
+
+    it("keeps river conditions in the URL and turns them off with rainfall", async () => {
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      openPanel("Layers");
+      fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+      expect(params().mapOverlay).toBe("conditions");
+      fireEvent.change(screen.getByRole("combobox", { name: "Rainfall accumulation" }), {
+        target: { value: "24h" },
+      });
+      expect(params().mapOverlay).toBe("24h");
+      fireEvent.change(screen.getByRole("combobox", { name: "Rainfall accumulation" }), {
+        target: { value: "" },
+      });
+      expect(params()).not.toHaveProperty("mapOverlay");
+    });
+
+    it("saves, renames and removes a view with the keyboard", async () => {
+      const user = userEvent.setup();
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      screen.getByRole("button", { name: "Saved" }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("region", { name: "Saved" })).toHaveFocus();
+      expect(savedPanel().getByText("Saved in this browser on this device only")).toBeVisible();
+      await user.tab();
+      await user.keyboard("Trent{Enter}");
+      await user.click(savedPanel().getByRole("button", { name: "Save view" }));
+      expect(savedPanel().getByText("Enter a name.")).toBeInTheDocument();
+
+      savedPanel().getByRole("button", { name: "Rename Trent" }).focus();
+      await user.keyboard("{Enter}");
+      const input = savedPanel().getByRole("textbox", { name: "New name for Trent" });
+      expect(input).toHaveFocus();
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("region", { name: "Saved" })).toBeVisible();
+      savedPanel().getByRole("button", { name: "Rename Trent" }).focus();
+      await user.keyboard("{Enter} at home{Enter}");
+      expect(savedPanel().getByRole("button", { name: "Trent at home" })).toBeInTheDocument();
+
+      savedPanel().getByRole("button", { name: "Remove Trent at home" }).focus();
+      await user.keyboard("{Enter}");
+      expect(savedPanel().getByText("No saved views")).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Saved" })).toHaveFocus();
+    });
+
+    it("adds a favourite from station details and reopens it with the current layers and comparison", async () => {
+      addPublishedPositions();
+      const user = userEvent.setup();
+      window.history.replaceState(null, "", "/?a=ea-stone-rainfall&mapOverlay=conditions");
+      const { unmount } = render(<MeasurementExplorer items={items} />);
+      const map = within(screen.getByRole("region", { name: "River map" }));
+      await user.click(await map.findByRole("button", { name: /^Shardlow ·/ }));
+      vi.mocked(fetch).mockClear();
+      await user.click(screen.getByRole("button", { name: "Add favourite" }));
+      expect(screen.getByRole("button", { name: "Remove favourite" })).toBeInTheDocument();
+      expect(screen.getByText("Saved on this device only")).toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
+
+      unmount();
+      window.history.replaceState(null, "", "/?a=ea-stone-rainfall&mapOverlay=conditions");
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      openPanel("Saved");
+      await user.click(savedPanel().getByRole("button", { name: "Shardlow" }));
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Shardlow" })).toHaveFocus());
+      expect(params()).toMatchObject({ a: "ea-stone-rainfall", mapOverlay: "conditions" });
+      expect(params()).not.toHaveProperty("traceLon");
+      expect(mapMock.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ center: [-1.335368, 52.865431], zoom: 12 }),
+      );
+      await user.click(screen.getByRole("button", { name: "Remove favourite" }));
+      openPanel("Saved");
+      expect(savedPanel().getByText("Add favourites from station details")).toBeInTheDocument();
+    });
+
+    it("reopens a provider station that has no published data", async () => {
+      const station = providerStation("Local rain gauge", -1.3);
+      vi.mocked(fetch).mockImplementation(async (url) =>
+        String(url).startsWith("/api/discovery/area")
+          ? inventoryResponse([station])
+          : historyResponse(url),
+      );
+      deviceStore.addFavourite(
+        station.name,
+        favouriteQuery({ inventory: "ea:rain", inventoryPosition: [-1.3, 52.81] }),
+      );
+      station.key = "ea:rain";
+      mapMock.bounds = [-1.5, 52.5, -1, 53];
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      openPanel("Saved");
+      fireEvent.click(savedPanel().getByRole("button", { name: station.name }));
+      expect(await screen.findByRole("heading", { name: station.name })).toBeInTheDocument();
+      expect(params()).toMatchObject({ inventory: "ea:rain", zoom: "12.000" });
+      expect(screen.getByRole("button", { name: "Remove favourite" })).toBeInTheDocument();
+    });
+
+    it("says when saved gauges are withdrawn, keeps the rest and never removes them itself", async () => {
+      addPublishedPositions();
+      deviceStore.addView(
+        "Old view",
+        "station=ea-withdrawn&a=ea-shardlow-level&b=ea-gone&lon=-1.3&lat=52.8&zoom=11",
+      );
+      deviceStore.addFavourite("Old gauge", "station=ea-withdrawn");
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      openPanel("Saved");
+      expect(savedPanel().getByText("2 gauges unavailable")).toBeInTheDocument();
+      expect(savedPanel().getByText("No longer on the map")).toBeInTheDocument();
+      expect(savedPanel().queryByRole("button", { name: "Old gauge" })).not.toBeInTheDocument();
+
+      fireEvent.click(savedPanel().getByRole("button", { name: "Old view" }));
+      expect(screen.getByText("1 compared measurement is unavailable")).toBeInTheDocument();
+      expect(screen.getByText("Station unavailable")).toBeInTheDocument();
+      expect(params()).toMatchObject({ a: "ea-shardlow-level", zoom: "11.000" });
+      expect(params()).not.toHaveProperty("b");
+      fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      expect(screen.queryByText("Station unavailable")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText(/compared measurement/)).not.toBeInTheDocument();
+      openPanel("Saved");
+      expect(savedPanel().getByRole("button", { name: "Old view" })).toBeInTheDocument();
+      expect(
+        savedPanel().getByRole("button", { name: "Remove favourite Old gauge" }),
+      ).toBeVisible();
+    });
+
+    it("does not call gauges withdrawn when the catalogue is unavailable", async () => {
+      deviceStore.addView("Trent", "a=ea-shardlow-level&b=ea-stone-rainfall");
+      deviceStore.addFavourite("Shardlow", "station=ea-shardlow");
+      render(<MeasurementExplorer items={[]} catalogueUnavailable />);
+      await readyTrace();
+      openPanel("Saved");
+      expect(savedPanel().queryByText(/gauges? unavailable|No longer/)).not.toBeInTheDocument();
+      expect(savedPanel().getByText("Measurements unavailable")).toBeInTheDocument();
+      fireEvent.click(savedPanel().getByRole("button", { name: "Trent" }));
+      expect(params()).toMatchObject({ a: "ea-shardlow-level", b: "ea-stone-rainfall" });
+    });
+
+    it("stays available without WebGL and offers to clear unreadable contents", async () => {
+      mapMock.fail = true;
+      localStorage.setItem(SAVED_STORAGE_KEY, "{");
+      render(<MeasurementExplorer items={items} />);
+      await screen.findByText("River map unavailable");
+      openPanel("Saved");
+      expect(savedPanel().getByText("Saved items couldn’t be read.")).toBeVisible();
+      fireEvent.click(savedPanel().getByRole("button", { name: "Clear saved items" }));
+      expect(savedPanel().getByText("No saved views")).toBeInTheDocument();
+    });
   });
 
   describe("river conditions on a dense map", () => {

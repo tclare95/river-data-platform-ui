@@ -226,11 +226,19 @@ These are display thresholds for small fluctuations. The remaining rates are ris
 
 ## Shareable Explorer views
 
-Explorer query parameters carry the public station or river point, map viewport, map filters and visible layers, comparison IDs, a rolling 24-hour, 3-day, 7-day or 30-day preset or a fixed historical window, rainfall transformation, level view and per-series offsets. The copy action uses only those validated fields and the selected catalogue type. Free-text search, unrelated parameters and fragments stay out of copied links. Provider selections also carry their public reference position. If the viewport read cannot resolve a shared selection, the UI uses one bounded inventory lookup around that position and checks the station key.
+Explorer query parameters carry the public station or river point, map viewport, map filters, visible layers and the river conditions or rainfall overlay (`mapOverlay`), comparison IDs, a rolling 24-hour, 3-day, 7-day or 30-day preset or a fixed historical window, rainfall transformation, level view and per-series offsets. The copy action uses only those validated fields and the selected catalogue type. Free-text search, unrelated parameters and fragments stay out of copied links. Provider selections also carry their public reference position. If the viewport read cannot resolve a shared selection, the UI uses one bounded inventory lookup around that position and checks the station key.
 
 Explorer checks comparison IDs against its public catalogue and the existing axis limit before requesting history. Restoring a view uses the existing read-only history, river trace and area inventory routes. Rolling presets end at the latest whole UTC hour. Date selection uses inclusive UTC calendar dates, with an exclusive end at midnight after the final day. Previous and next period move by the displayed duration, bounded by the latest UTC hour.
 
 Native browser history records deliberate selections, map filters and applied chart changes. Search typing and completed map moves update the current entry. The current camera is recorded before the first map selection so history and sharing restore the same view. Back and Forward restore state from the URL without a server navigation. Returning to a trace entry reopens its catchment panel when the point changes.
+
+## Saved views and favourites
+
+`src/lib/saved.ts` keeps named views and favourite gauges in this browser's `localStorage`, under one versioned key. It needs no account and sends nothing to a server. Each item is a name and a query string. The query passes through the same parsers as a shared link when it is saved, read and opened. Names never enter a URL. A view stores settings and never readings. A rolling range is stored without dates.
+
+Stored contents are untrusted. Invalid entries are skipped and counted. Unreadable contents are left alone until the visitor clears them, and contents from a newer version are read-only. Each change starts from the current stored contents, so other tabs' items survive. Lists hold up to 50 items each.
+
+Opening an item adds one browser history entry and restores the Explorer through its existing read-only routes. Gauges missing from the catalogue are reported and stay saved. If the catalogue is unavailable, none are reported as missing. `SavedStore` is the boundary for any later account sync. Favourites are separate from account follows below.
 
 ## Accounts and community requests
 
