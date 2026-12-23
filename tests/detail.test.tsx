@@ -129,7 +129,7 @@ describe("measurement detail page", () => {
   it("says no observations rather than showing zero", async () => {
     await renderDetail("ea-kegworth-level");
     const latest = screen.getByRole("region", { name: "Latest reading" });
-    expect(latest).toHaveTextContent("No latest reading");
+    expect(latest).toHaveTextContent("No readings yet");
     expect(latest.textContent).not.toMatch(READING);
     expect(screen.queryByRole("region", { name: /Also at/ })).toBeNull();
   });
