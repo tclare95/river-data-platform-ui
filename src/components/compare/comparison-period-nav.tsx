@@ -10,6 +10,7 @@ import {
   comparisonWindowLabel,
   HISTORY_RANGES,
   INVALID_COMPARISON_PERIOD,
+  periodRel,
   rangeWindow,
   type ComparisonPeriod,
   type HistoryRange,
@@ -81,12 +82,15 @@ export function ComparisonPeriodNav({
   hrefFor,
   now: requestTime,
   rollingWindow,
+  summary = false,
 }: {
   period: ComparisonPeriod;
   onChange: (period: ComparisonPeriod) => void;
   hrefFor?: (period: ComparisonPeriod) => string;
   now?: number;
   rollingWindow?: HistoryWindow;
+  /** A summary is shown instead of this period: no preset is current and there is nothing to step from. */
+  summary?: boolean;
 }) {
   const [openedAt] = useState(Date.now);
   const now = requestTime ?? openedAt;
@@ -99,6 +103,7 @@ export function ComparisonPeriodNav({
     return hrefFor && period ? (
       <Link
         href={hrefFor(period)}
+        rel={periodRel(period.window)}
         prefetch={false}
         scroll={false}
         className={className}
@@ -128,17 +133,19 @@ export function ComparisonPeriodNav({
               {action(
                 HISTORY_RANGES[preset].label,
                 { range: preset },
-                window === undefined && preset === range,
+                !summary && window === undefined && preset === range,
                 true,
               )}
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap">
-          {action("Previous period", previous ? { range, window: previous } : null)}
-          {action("Next period", next ? { range, window: next } : null)}
-          {action("Return to latest", window === undefined ? null : { range })}
-        </div>
+        {summary ? null : (
+          <div className="flex flex-wrap">
+            {action("Previous period", previous ? { range, window: previous } : null)}
+            {action("Next period", next ? { range, window: next } : null)}
+            {action("Return to latest", window === undefined ? null : { range })}
+          </div>
+        )}
       </div>
       {window ? <p className="mt-1 text-ink-muted">{comparisonWindowLabel(window)}</p> : null}
       {window === null ? (
