@@ -13,11 +13,12 @@ import {
 } from "@/lib/saved";
 
 const failures: Record<Exclude<SaveResult, "saved">, string> = {
-  unavailable: "Couldn’t save. Browser storage is unavailable.",
+  unavailable: "Nothing changed. Browser storage is unavailable.",
   full: "Couldn’t save. Browser storage is full or blocked.",
   limit: `Up to ${MAX_SAVED} can be saved. Remove one first.`,
   duplicate: "Another view has that name.",
   name: "Enter a name.",
+  period: "This view’s period is unavailable. Choose another first.",
   gone: "That view has been removed.",
 };
 
@@ -27,7 +28,14 @@ const useSaved = () =>
 const inputClass =
   "min-h-10 w-full min-w-0 flex-1 rounded-md border border-line-input bg-surface px-2 text-base sm:text-sm";
 
-export function FavouriteButton({ name, query }: { name: string; query: string }) {
+export function FavouriteButton({
+  name,
+  queries,
+}: {
+  name: string;
+  /** Every identity of this gauge, with the one to save first. */
+  queries: readonly [string, ...string[]];
+}) {
   const saved = useSaved();
   const [message, setMessage] = useState("");
   const status = useRef<HTMLSpanElement>(null);
@@ -36,14 +44,16 @@ export function FavouriteButton({ name, query }: { name: string; query: string }
     if (message) status.current?.scrollIntoView?.({ block: "nearest" });
   }, [message]);
   if (saved.status !== "ready") return null;
-  const favourite = saved.favourites.some((item) => sameFavourite(item.query, query));
+  const favourite = saved.favourites.some((item) =>
+    queries.some((query) => sameFavourite(item.query, query)),
+  );
   return (
     <>
       <Button
         onClick={() => {
           const result = favourite
-            ? deviceStore.removeFavourite(query)
-            : deviceStore.addFavourite(name, query);
+            ? deviceStore.removeFavourite(...queries)
+            : deviceStore.addFavourite(name, queries[0]);
           if (result !== "saved") setMessage(failures[result]);
           else setMessage(favourite ? "Favourite removed" : "Saved on this device only");
         }}
@@ -63,7 +73,7 @@ export function SavedPanel({
   onOpenView,
   onOpenFavourite,
 }: {
-  viewNote: (query: string) => string | undefined;
+  viewNote: (query: string) => { text: string; blocked?: boolean } | undefined;
   /** A reason the favourite cannot be opened. */
   favouriteNote: (query: string) => string | undefined;
   onOpenView: (view: SavedItem) => void;
@@ -106,6 +116,7 @@ export function SavedPanel({
   return (
     <div ref={panel} tabIndex={-1} className="space-y-3">
       <p className="text-ink-muted">Saved in this browser on this device only</p>
+      <p role="status">{message}</p>
       {saved.status === "ready" ? (
         <>
           <form onSubmit={saveView} className="flex items-end gap-2">
@@ -124,8 +135,21 @@ export function SavedPanel({
               Save view
             </Button>
           </form>
-          <p role="status">{message}</p>
-          {saved.skipped > 0 ? <p>Some saved items couldn’t be read.</p> : null}
+          {saved.skipped > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p>
+                {saved.skipped} saved {saved.skipped === 1 ? "item" : "items"} can’t be shown
+              </p>
+              <Button
+                aria-label="Remove items that can’t be shown"
+                onClick={() => {
+                  if (report(deviceStore.removeSkipped(), "Items removed")) focusPanel();
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          ) : null}
           <section aria-label="Views">
             <h2 className="font-semibold">Views</h2>
             {saved.views.length ? (
@@ -160,13 +184,17 @@ export function SavedPanel({
                         </form>
                       ) : (
                         <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            className="link min-h-10 min-w-0 flex-1 text-left font-medium wrap-anywhere"
-                            onClick={() => onOpenView(view)}
-                          >
-                            {view.name}
-                          </button>
+                          {note?.blocked ? (
+                            <p className="min-w-0 flex-1 wrap-anywhere">{view.name}</p>
+                          ) : (
+                            <button
+                              type="button"
+                              className="link min-h-10 min-w-0 flex-1 text-left font-medium wrap-anywhere"
+                              onClick={() => onOpenView(view)}
+                            >
+                              {view.name}
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label={`Rename ${view.name}`}
@@ -191,7 +219,7 @@ export function SavedPanel({
                           </button>
                         </div>
                       )}
-                      {note ? <p className="text-ink-muted">{note}</p> : null}
+                      {note ? <p className="text-ink-muted">{note.text}</p> : null}
                     </li>
                   );
                 })}
@@ -245,7 +273,13 @@ export function SavedPanel({
       ) : saved.status === "corrupt" ? (
         <>
           <p>Saved items couldn’t be read.</p>
-          <Button onClick={() => report(deviceStore.reset(), "")}>Clear saved items</Button>
+          <Button
+            onClick={() => {
+              if (report(deviceStore.reset(), "Saved items cleared")) focusPanel();
+            }}
+          >
+            Clear saved items
+          </Button>
         </>
       ) : saved.status === "newer" ? (
         <p>Saved by a newer version of this site. Reload the page to use them.</p>

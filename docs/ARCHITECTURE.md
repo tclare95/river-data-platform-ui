@@ -234,9 +234,9 @@ Native browser history records deliberate selections, map filters and applied ch
 
 ## Saved views and favourites
 
-`src/lib/saved.ts` keeps named views and favourite gauges in this browser's `localStorage`, under one versioned key. It needs no account and sends nothing to a server. Each item is a name and a query string. The query passes through the same parsers as a shared link when it is saved, read and opened. Names never enter a URL. A view stores settings and never readings. A rolling range is stored without dates.
+`src/lib/saved.ts` keeps named views and favourite gauges in this browser's `localStorage`, under one versioned key. It needs no account and sends nothing to a server. Each item is a name and a query string. The query passes through the same parsers as a shared link when it is saved, displayed and opened. Names never enter a URL. A view stores settings and never readings. A rolling range is stored without dates.
 
-Stored contents are untrusted. Invalid entries are skipped and counted. Unreadable contents are left alone until the visitor clears them, and contents from a newer version are read-only. Each change starts from the current stored contents, so other tabs' items survive. Lists hold up to 50 items each.
+Stored contents are untrusted, but a change only writes the entry it is about. Every other entry goes back exactly as stored, including unknown fields and parameters, entries that cannot be shown and fixed periods that this device's clock rejects. Entries that cannot be shown are counted in the panel, count towards the limit of 50 per list, and stay until the visitor removes them. Unreadable contents are left alone until the visitor clears them, and contents from a newer version are read-only. Each change starts from the current stored contents, so other tabs' items survive.
 
 Opening an item adds one browser history entry and restores the Explorer through its existing read-only routes. Gauges missing from the catalogue are reported and stay saved. If the catalogue is unavailable, none are reported as missing. `SavedStore` is the boundary for any later account sync. Favourites are separate from account follows below.
 

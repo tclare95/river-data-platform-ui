@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDeviceStore,
   favouriteQuery,
+  hasValidPeriod,
   MAX_SAVED,
   SAVED_STORAGE_KEY,
   type SavedSnapshot,
+  viewQuery,
 } from "@/lib/saved";
 
 const store = () => createDeviceStore(() => window.localStorage);
@@ -83,28 +85,99 @@ describe("device-local saved items", () => {
     expect(favouriteQuery({ inventory: "ea:1" })).toBe("");
   });
 
-  it("drops invalid entries and unsafe values from edited storage", () => {
-    write({
-      version: 1,
-      views: [
-        null,
-        { name: "No query" },
-        { name: "", query: "lon=1" },
-        { name: "Edited", query: "station=<script>&lon=999&lat=5&mapOverlay=constructor&a=%20" },
-        { name: "edited", query: "" },
-        { name: "Long", query: "x".repeat(3_000) },
-      ],
-      favourites: [
-        { name: "No gauge", query: "lon=1&lat=52" },
-        { name: "Shardlow", query: "station=ea-4007&token=secret" },
-      ],
-    });
-    expect(store().getSnapshot()).toEqual({
-      status: "ready",
-      views: [{ name: "Edited", query: "range=7d" }],
-      favourites: [{ name: "Shardlow", query: "station=ea-4007" }],
-      skipped: 6,
-    });
+  const stored = () => JSON.parse(localStorage.getItem(SAVED_STORAGE_KEY)!);
+  // Each of these is unusable here, or carries something this version does not know.
+  const untouched = {
+    views: [
+      { name: "Later", query: "lon=1&lat=52&futureLayer=on&mapOverlay=future", colour: "red" },
+      {
+        name: "Clock behind",
+        query: "range=7d&from=2999-10-01T02:00:00.000Z&to=2999-10-03T02:00:00.000Z",
+      },
+      null,
+      { name: "No query" },
+      { name: "", query: "lon=1" },
+      { name: "later", query: "" },
+      { name: "Long", query: "x".repeat(3_000) },
+    ],
+    favourites: [
+      { name: "No gauge", query: "lon=1&lat=52" },
+      { name: "Future gauge", query: "station=ea-1&futureId=5", note: "x" },
+    ],
+  };
+  const edited = () => write({ version: 1, theme: "x", ...untouched });
+
+  it("shows only usable entries and counts the rest", () => {
+    edited();
+    const snapshot = ready(store().getSnapshot());
+    expect(snapshot.views.map(({ name }) => name)).toEqual(["Later", "Clock behind"]);
+    expect(snapshot.views.map(({ query }) => hasValidPeriod(query))).toEqual([true, false]);
+    expect(viewQuery(snapshot.views[0].query)).toBe(
+      "lon=1.000000&lat=52.000000&zoom=12.000&range=7d",
+    );
+    expect(snapshot.favourites).toEqual([{ name: "Future gauge", query: "station=ea-1" }]);
+    expect(snapshot.skipped).toBe(6);
+  });
+
+  it("writes every other entry back unchanged when one is added, renamed or removed", () => {
+    edited();
+    const saved = store();
+    expect(saved.addView("New", "")).toBe("saved");
+    expect(saved.addFavourite("Gauge", "station=ea-2")).toBe("saved");
+    const views = [...untouched.views, { name: "New", query: "range=7d" }];
+    const favourites = [...untouched.favourites, { name: "Gauge", query: "station=ea-2" }];
+    expect(stored()).toEqual({ version: 1, theme: "x", views, favourites });
+
+    expect(saved.renameView("New", "Newer")).toBe("saved");
+    views[views.length - 1] = { name: "Newer", query: "range=7d" };
+    expect(stored()).toEqual({ version: 1, theme: "x", views, favourites });
+
+    // The renamed entry keeps what this version does not know too.
+    expect(saved.renameView("Later", "Renamed")).toBe("saved");
+    expect(stored().views[0]).toEqual({ ...untouched.views[0], name: "Renamed" });
+    expect(stored().views.slice(1)).toEqual(views.slice(1));
+
+    expect(saved.removeView("Newer")).toBe("saved");
+    expect(saved.removeFavourite("station=ea-2")).toBe("saved");
+    expect(stored().views.slice(1)).toEqual(untouched.views.slice(1));
+    expect(stored().favourites).toEqual(untouched.favourites);
+  });
+
+  it("removes entries that cannot be shown only when asked", () => {
+    edited();
+    expect(store().removeSkipped()).toBe("saved");
+    // "later" was hidden by the first view of that name, and goes with the other hidden entries.
+    expect(stored().views).toEqual(untouched.views.slice(0, 2));
+    expect(stored().favourites).toEqual(untouched.favourites.slice(1));
+    expect(ready(store().getSnapshot()).skipped).toBe(0);
+  });
+
+  it("keeps and shows entries past the limit, and counts hidden entries towards it", () => {
+    const views = Array.from({ length: MAX_SAVED + 5 }, (_, index) => ({
+      name: `View ${index}`,
+      query: "",
+    }));
+    write({ version: 1, views });
+    const saved = store();
+    expect(ready(saved.getSnapshot()).views).toHaveLength(MAX_SAVED + 5);
+    expect(saved.addView("New", "")).toBe("limit");
+    saved.renameView("View 0", "First");
+    saved.removeView("View 1");
+    expect(stored().views).toEqual([{ name: "First", query: "" }, ...views.slice(2)]);
+
+    write({ version: 1, views: Array(MAX_SAVED).fill(null) });
+    expect(saved.addView("New", "")).toBe("limit");
+    saved.removeSkipped();
+    expect(saved.addView("New", "")).toBe("saved");
+  });
+
+  it("does not save an unavailable period as a rolling one, or write more than it can read", () => {
+    const saved = store();
+    expect(saved.addView("New", untouched.views[1]!.query!)).toBe("period");
+    write({ version: 1, views: [], future: "x".repeat(399_950) });
+    const before = localStorage.getItem(SAVED_STORAGE_KEY);
+    expect(saved.addView("New", "")).toBe("full");
+    expect(localStorage.getItem(SAVED_STORAGE_KEY)).toBe(before);
   });
 
   it("never overwrites unreadable or newer contents, and resets only unreadable ones", () => {
@@ -115,7 +188,14 @@ describe("device-local saved items", () => {
     store().reset();
     expect(localStorage.getItem(SAVED_STORAGE_KEY)).toBe(newer);
 
-    for (const contents of ["{", "null", "[]", '{"version":"1"}', `"${"x".repeat(400_001)}"`]) {
+    for (const contents of [
+      "{",
+      "null",
+      "[]",
+      '{"version":"1"}',
+      '{"version":1,"views":{}}',
+      `"${"x".repeat(400_001)}"`,
+    ]) {
       write(contents);
       expect(store().getSnapshot()).toEqual({ status: "corrupt" });
       expect(store().addView("New", "")).toBe("unavailable");

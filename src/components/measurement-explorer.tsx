@@ -29,7 +29,7 @@ import {
 import { LOCATION_ZOOM, readMapContext, type MapContext } from "@/lib/map-context";
 import type { OverviewItem } from "@/lib/overview";
 import type { PublicMeasurement } from "@/lib/rdp/public";
-import { favouriteQuery, viewQuery, type SavedItem } from "@/lib/saved";
+import { favouriteQuery, hasValidPeriod, viewQuery, type SavedItem } from "@/lib/saved";
 
 export const ANNOUNCE_DELAY_MS = 500;
 
@@ -98,6 +98,7 @@ export function MeasurementExplorer({
   } = state;
   const [panel, setPanel] = useState<WorkspacePanel | null>(() => openingPanel(state.map));
   const [mapRestore, setMapRestore] = useState({ context: state.map, revision: 0, focus: false });
+  const notice = useRef<HTMLDivElement>(null);
   const [openedNotice, setOpenedNotice] = useState({ text: "", limited: false });
   const currentMap = useRef(state.map);
   const shareInput = useRef<HTMLInputElement>(null);
@@ -259,6 +260,7 @@ export function MeasurementExplorer({
   }
 
   function openView({ name, query }: SavedItem) {
+    if (!hasValidPeriod(query)) return;
     const path = explorerSharePath(readExplorerState(new URLSearchParams(viewQuery(query))));
     if (path !== location.pathname + location.search) window.history.pushState(null, "", path);
     openFromUrl(openingPanel);
@@ -311,6 +313,8 @@ export function MeasurementExplorer({
   return (
     <>
       <div
+        ref={notice}
+        tabIndex={-1}
         className={
           openedNotice.limited ? "mb-1 flex shrink-0 items-center gap-2 text-sm" : "sr-only"
         }
@@ -320,13 +324,18 @@ export function MeasurementExplorer({
           <button
             type="button"
             className="link min-h-10"
-            onClick={() => setOpenedNotice({ text: "", limited: false })}
+            onClick={() => {
+              setOpenedNotice({ text: "", limited: false });
+              // The button goes away, so keep the keyboard position just before the map tools.
+              notice.current?.focus({ preventScroll: true });
+            }}
           >
             Dismiss
           </button>
         ) : null}
       </div>
       <StationMap
+        catalogueUnavailable={catalogueUnavailable}
         key={mapRestore.revision}
         panel={panel}
         setPanel={setPanel}
@@ -340,7 +349,11 @@ export function MeasurementExplorer({
             viewNote={(query) => {
               const { compared, station } = missingFromCatalogue(query);
               const missing = compared + Number(station);
-              return missing ? `${plural(missing, "gauge", "gauges")} unavailable` : undefined;
+              const text = missing ? `${plural(missing, "gauge", "gauges")} unavailable` : "";
+              // Opening would quietly swap the saved dates for a rolling range.
+              if (!hasValidPeriod(query))
+                return { text: "Saved period unavailable on this device", blocked: true };
+              return text ? { text } : undefined;
             }}
             favouriteNote={(query) => {
               const { station } = readMapContext(new URLSearchParams(query));
@@ -351,9 +364,9 @@ export function MeasurementExplorer({
             onOpenFavourite={openFavourite}
           />
         }
-        favouriteAction={(name, gauge) => {
-          const query = favouriteQuery(gauge);
-          return <FavouriteButton key={query} name={name} query={query} />;
+        favouriteAction={(name, [gauge, ...others]) => {
+          const queries = [favouriteQuery(gauge), ...others.map(favouriteQuery)] as const;
+          return <FavouriteButton key={queries[0]} name={name} queries={queries} />;
         }}
         onMapUrlChange={rememberMap}
         comparisonAction={addToComparison}

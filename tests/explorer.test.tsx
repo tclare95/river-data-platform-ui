@@ -3274,6 +3274,7 @@ describe("measurement explorer", () => {
       expect(screen.queryByText("Station unavailable")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
       expect(screen.queryByText(/compared measurement/)).not.toBeInTheDocument();
+      expect(document.body).not.toHaveFocus();
       openPanel("Saved");
       expect(savedPanel().getByRole("button", { name: "Old view" })).toBeInTheDocument();
       expect(
@@ -3282,7 +3283,7 @@ describe("measurement explorer", () => {
     });
 
     it("does not call gauges withdrawn when the catalogue is unavailable", async () => {
-      deviceStore.addView("Trent", "a=ea-shardlow-level&b=ea-stone-rainfall");
+      deviceStore.addView("Trent", "station=ea-shardlow&a=ea-shardlow-level&b=ea-stone-rainfall");
       deviceStore.addFavourite("Shardlow", "station=ea-shardlow");
       render(<MeasurementExplorer items={[]} catalogueUnavailable />);
       await readyTrace();
@@ -3290,7 +3291,63 @@ describe("measurement explorer", () => {
       expect(savedPanel().queryByText(/gauges? unavailable|No longer/)).not.toBeInTheDocument();
       expect(savedPanel().getByText("Measurements unavailable")).toBeInTheDocument();
       fireEvent.click(savedPanel().getByRole("button", { name: "Trent" }));
-      expect(params()).toMatchObject({ a: "ea-shardlow-level", b: "ea-stone-rainfall" });
+      const opened = { station: "ea-shardlow", a: "ea-shardlow-level", b: "ea-stone-rainfall" };
+      await readyTrace();
+      expect(params()).toMatchObject(opened);
+      expect(screen.queryByText("Station unavailable")).not.toBeInTheDocument();
+      openPanel("Saved");
+      fireEvent.change(savedPanel().getByRole("textbox", { name: "View name" }), {
+        target: { value: "Again" },
+      });
+      fireEvent.click(savedPanel().getByRole("button", { name: "Save view" }));
+      const { views } = JSON.parse(localStorage.getItem(SAVED_STORAGE_KEY)!);
+      expect(Object.fromEntries(new URLSearchParams(views[1].query))).toMatchObject(opened);
+    });
+
+    it("does not open a saved period this device rejects, and removes hidden items on request", async () => {
+      const query = "from=2999-10-01T02:00:00.000Z&to=2999-10-03T02:00:00.000Z";
+      localStorage.setItem(
+        SAVED_STORAGE_KEY,
+        JSON.stringify({ version: 1, views: [{ name: "Later", query }, null], favourites: [] }),
+      );
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      openPanel("Saved");
+      expect(savedPanel().getByText("Saved period unavailable on this device")).toBeVisible();
+      expect(savedPanel().queryByRole("button", { name: "Later" })).not.toBeInTheDocument();
+      expect(savedPanel().getByText("1 saved item can’t be shown")).toBeVisible();
+      fireEvent.click(
+        savedPanel().getByRole("button", { name: "Remove items that can’t be shown" }),
+      );
+      expect(savedPanel().queryByText(/can’t be shown/)).not.toBeInTheDocument();
+      expect(document.body).not.toHaveFocus();
+      expect(savedPanel().getByText("Later")).toBeVisible();
+    });
+
+    it("recognises a provider station favourite after its gauge is published", async () => {
+      addPublishedPositions();
+      const station = { ...providerStation("Shardlow inventory", -1.3, true), key: "ea:4007" };
+      vi.mocked(fetch).mockImplementation(async (url) =>
+        String(url).startsWith("/api/discovery/area")
+          ? inventoryResponse([station])
+          : historyResponse(url),
+      );
+      deviceStore.addFavourite(
+        station.name,
+        favouriteQuery({ inventory: station.key, inventoryPosition: [-1.3, 52.81] }),
+      );
+      mapMock.bounds = [-1.5, 52.5, -1, 53];
+      const stationId = items.find(
+        ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+      )!.measurement.stationId;
+      window.history.replaceState(null, "", `/?station=${stationId}`);
+      const { unmount } = render(<MeasurementExplorer items={items} />);
+      expect(await screen.findByRole("button", { name: "Remove favourite" })).toBeInTheDocument();
+      unmount();
+      window.history.replaceState(null, "", "/?inventory=ea:4007");
+      render(<MeasurementExplorer items={items} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Remove favourite" }));
+      expect(JSON.parse(localStorage.getItem(SAVED_STORAGE_KEY)!).favourites).toEqual([]);
     });
 
     it("stays available without WebGL and offers to clear unreadable contents", async () => {
@@ -3300,7 +3357,14 @@ describe("measurement explorer", () => {
       await screen.findByText("River map unavailable");
       openPanel("Saved");
       expect(savedPanel().getByText("Saved items couldn’t be read.")).toBeVisible();
+      const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+        throw new DOMException("Denied", "SecurityError");
+      });
       fireEvent.click(savedPanel().getByRole("button", { name: "Clear saved items" }));
+      expect(savedPanel().getByRole("status")).toHaveTextContent("Nothing changed");
+      blocked.mockRestore();
+      fireEvent.click(savedPanel().getByRole("button", { name: "Clear saved items" }));
+      expect(document.body).not.toHaveFocus();
       expect(savedPanel().getByText("No saved views")).toBeInTheDocument();
     });
   });

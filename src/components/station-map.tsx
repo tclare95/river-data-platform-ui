@@ -139,6 +139,7 @@ function inventoryRainfall(
 export function StationMap({
   stations,
   items,
+  catalogueUnavailable = false,
   filteredStationIds,
   initialContext,
   focusOnMount = false,
@@ -156,6 +157,7 @@ export function StationMap({
 }: {
   stations: readonly LocatedStation[];
   items: readonly OverviewItem[];
+  catalogueUnavailable?: boolean;
   filteredStationIds: ReadonlySet<string>;
   initialContext: MapContext;
   focusOnMount?: boolean;
@@ -167,7 +169,7 @@ export function StationMap({
   comparisonHistory: ReactNode;
   stationList: ReactNode;
   saved: ReactNode;
-  favouriteAction: (name: string, gauge: MapContext) => ReactNode;
+  favouriteAction: (name: string, gauges: [MapContext, ...MapContext[]]) => ReactNode;
   panel: WorkspacePanel | null;
   setPanel: Dispatch<SetStateAction<WorkspacePanel | null>>;
 }) {
@@ -472,7 +474,9 @@ export function StationMap({
     point === initialTrace.point &&
     (!upstreamResult || (!!catchment && (!discovery || discovery.status === "loading"))) &&
     !trace?.error;
-  const sharedStationId = selected || awaitingCatchment ? selectedId : undefined;
+  // A failed catalogue read cannot show that a station is missing, so keep its ID.
+  const sharedStationId =
+    selected || awaitingCatchment || catalogueUnavailable ? selectedId : undefined;
 
   useEffect(() => {
     let active = true;
@@ -1074,17 +1078,33 @@ export function StationMap({
     linkedStationIds.size === 1
       ? stations.find(({ stationId }) => linkedStationIds.has(stationId))
       : undefined;
-  const favourite: MapContext | undefined = catalogueStation
-    ? { station: catalogueStation.stationId }
-    : inventorySelected && {
-        inventory: inventorySelected.key,
-        inventoryPosition: [
-          inventorySelected.position.longitude,
-          inventorySelected.position.latitude,
-        ],
-      };
+  // A provider station keeps its own identity after its gauge is published, so match either one.
+  const linkedInventory =
+    inventorySelected ??
+    inventoryStations?.find(({ measures }) => {
+      const linked = measures.flatMap(({ measurementId }) => {
+        const measurement = measurementId && publishedMeasurements.get(measurementId);
+        return measurement ? [measurement.stationId] : [];
+      });
+      return linked.length > 0 && linked.every((id) => id === catalogueStation?.stationId);
+    });
+  const [gauge, ...otherGauges]: MapContext[] = [
+    ...(catalogueStation ? [{ station: catalogueStation.stationId }] : []),
+    ...(linkedInventory
+      ? [
+          {
+            inventory: linkedInventory.key,
+            inventoryPosition: [
+              linkedInventory.position.longitude,
+              linkedInventory.position.latitude,
+            ] as [number, number],
+          },
+        ]
+      : []),
+  ];
+  const gauges: [MapContext, ...MapContext[]] | undefined = gauge && [gauge, ...otherGauges];
   const stationMissing =
-    !!selectedId && !activeStation && !inventoryKey && !awaitingCatchment && items.length > 0;
+    !!selectedId && !activeStation && !inventoryKey && !awaitingCatchment && !catalogueUnavailable;
 
   function dismissStation() {
     cancelTrace();
@@ -1269,7 +1289,7 @@ export function StationMap({
               >
                 Trace upstream
               </Button>{" "}
-              {favourite ? favouriteAction(activeStation.name, favourite) : null}
+              {gauges ? favouriteAction(activeStation.name, gauges) : null}
             </StationSelection>
           ) : stationMissing && !unavailable ? (
             <div className="pointer-events-auto rounded-lg bg-surface shadow-md">
