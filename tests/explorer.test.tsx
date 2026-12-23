@@ -3144,6 +3144,96 @@ describe("measurement explorer", () => {
       expect(await map.findByRole("button", { name: /^gauge-a.*↑ Rising/ }, settle)).toBeVisible();
     });
 
+    // Older supported browsers have neither AbortSignal.any nor AbortSignal.timeout.
+    function stallWithoutSignalHelpers(stalled: "area" | "summary") {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      vi.stubGlobal("AbortSignal", {});
+      let stall = true;
+      const read = vi.fn<typeof fetch>().mockImplementation((url, init) => {
+        const kind = String(url).startsWith("/api/discovery/area") ? "area" : "summary";
+        if (stall && kind === stalled)
+          return new Promise((_, reject) =>
+            init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))),
+          );
+        return Promise.resolve(kind === "area" ? inventoryResponse([]) : conditionsResponse(1.3));
+      });
+      vi.stubGlobal("fetch", read);
+      return {
+        read,
+        resume: () => {
+          stall = false;
+        },
+      };
+    }
+
+    it("reports a stalled area inventory, reads conditions and can retry", async () => {
+      const { read, resume } = stallWithoutSignalHelpers("area");
+      const map = await showConditions([publishedGauge("gauge-a", -1.3)]);
+      expect(screen.getByText("Finding stations…")).toBeVisible();
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText("Station search unavailable")).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(await screen.findByText("Station search unavailable")).toBeVisible();
+      expect(screen.queryByText("Finding stations…")).not.toBeInTheDocument();
+      expect(await map.findByRole("button", { name: /^gauge-a.*↑ Rising/ }, settle)).toBeVisible();
+
+      resume();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("No stations found in this area", {}, settle)).toBeVisible();
+    });
+
+    it("keeps loading when a move supersedes a stalled area read", async () => {
+      const { read, resume } = stallWithoutSignalHelpers("area");
+      await showConditions([publishedGauge("gauge-a", -1.3)]);
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      resume();
+      moveArea([-1.51, 52.5, -1, 53]);
+      expect(read.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      expect(await screen.findByText("No stations found in this area", {}, settle)).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.queryByText("Station search unavailable")).not.toBeInTheDocument();
+    });
+
+    it("reports a stalled reading as unavailable", async () => {
+      const { read } = stallWithoutSignalHelpers("summary");
+      const map = await showConditions([publishedGauge("gauge-a", -1.3)]);
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2), settle);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(
+        await map.findByRole("button", { name: /^gauge-a.*Reading unavailable/ }, settle),
+      ).toBeVisible();
+    });
+
+    it("stacks readings above plain markers and the selected gauge above both", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockImplementation(async (url) =>
+            String(url).startsWith("/api/discovery/area")
+              ? inventoryResponse([providerStation("Plain gauge", -1.05)])
+              : conditionsResponse(1.3),
+          ),
+      );
+      const map = await showConditions([
+        publishedGauge("gauge-a", -1.4),
+        publishedGauge("gauge-b", -1.2),
+      ]);
+      const level = (element: HTMLElement) => Number(element.style.zIndex);
+      const plain = await map.findByRole("button", { name: /^Plain gauge/ }, settle);
+      const reading = await map.findByRole("button", { name: /^gauge-b.*Rising/ }, settle);
+      expect(level(reading)).toBeGreaterThan(level(plain));
+
+      fireEvent.click(map.getByRole("button", { name: /^gauge-a/ }));
+      const other = await map.findByRole("button", { name: /^gauge-b.*Rising/ }, settle);
+      const selected = map.getByRole("button", { name: /^gauge-a/, pressed: true });
+      expect(level(selected)).toBeGreaterThan(level(other));
+
+      openPanel("Layers");
+      fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+      expect(level(map.getByRole("button", { name: /^gauge-b/ }))).toBe(0);
+    });
+
     it("reuses recent reads after a pan, refreshes expired ones and never starts a trace", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       const latest = {
@@ -3192,7 +3282,7 @@ describe("measurement explorer", () => {
           await map.findByRole("button", { name: /^gauge-b.*Trend unavailable/ }, settle),
         ).toBeVisible();
         expect(
-          await map.findByRole("button", { name: /^gauge-c.*No readings yet/ }, settle),
+          await map.findByRole("button", { name: /^gauge-c.*No latest reading/ }, settle),
         ).toBeVisible();
       };
       await labelled();

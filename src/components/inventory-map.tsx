@@ -6,11 +6,13 @@ import { Button } from "@/components/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { inventoryViewport, type InventoryArea, type InventoryStation } from "@/lib/inventory";
 import { MAX_MAP_ZOOM } from "@/lib/map-context";
+import { withTimeout } from "@/lib/with-timeout";
 import { markerButtonClasses, stationMarkerButton } from "./station-markers";
 import { stationAvailability, type StationMarker } from "@/lib/station-markers";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
 export const INVENTORY_DEBOUNCE_MS = 400;
+const INVENTORY_TIMEOUT_MS = 30_000;
 
 export type InventoryView =
   | { status: "moving" | "loading" | "zoom" | "outside" | "unavailable" }
@@ -67,7 +69,9 @@ export function useViewportInventory(
         const controller = new AbortController();
         request = controller;
         try {
-          const data = await fetchInventoryArea(viewport.bbox, controller.signal);
+          const data = await withTimeout(controller.signal, INVENTORY_TIMEOUT_MS, (signal) =>
+            fetchInventoryArea(viewport.bbox, signal),
+          );
           if (controller.signal.aborted) return;
           lastResult = { bbox: viewport.bbox, data, time: Date.now() };
           onReady(data.stations);
