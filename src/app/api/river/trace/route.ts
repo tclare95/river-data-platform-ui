@@ -1,5 +1,6 @@
 import { isRiverCoordinate, isRiverDirection } from "@/lib/rdp/river-tracer";
 import { getRdpClient, RdpError } from "@/lib/rdp/server";
+import { waitForRdp } from "@/lib/rdp/transport";
 
 export const maxDuration = 30;
 
@@ -26,13 +27,19 @@ export async function GET(request: Request) {
     return failure("INVALID_REQUEST", 400);
   }
 
+  // One deadline for locate and trace, inside maxDuration.
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]);
   try {
     const rdp = getRdpClient();
-    const location = await rdp.locateRiver(lon, lat);
+    const location = await rdp.locateRiver(lon, lat, signal);
     // Publication approval applies to the reviewed ORN v2 release.
     const publishGeometry = location.release.version === PUBLIC_GEOMETRY_RELEASE;
+    // Shared trace reads keep their own deadline when this browser disconnects.
     const route = location.sample
-      ? await rdp.getRiverRoute(location, direction, publishGeometry ? "reaches" : "none")
+      ? await waitForRdp(
+          () => rdp.getRiverRoute(location, direction, publishGeometry ? "reaches" : "none"),
+          signal,
+        )
       : null;
     const catchment = route?.catchment;
     const publishCatchment =
@@ -69,6 +76,7 @@ export async function GET(request: Request) {
     if (Buffer.byteLength(body) > MAX_PUBLIC_BYTES) return failure("RESULT_TOO_LARGE", 413);
     return new Response(body, { headers: { ...headers, "Content-Type": "application/json" } });
   } catch (error) {
+    if (request.signal.aborted) return failure("CANCELLED", 499);
     if (error instanceof RdpError) {
       if (error.status === 404) return failure("NOT_FOUND", 404);
       if (error.status === 410) return failure("RELEASE_NOT_AVAILABLE", 410);

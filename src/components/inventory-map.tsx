@@ -20,10 +20,12 @@ export type InventoryView =
 
 export async function fetchInventoryArea(bbox: string, signal: AbortSignal) {
   const query = new URLSearchParams({ bbox });
-  const response = await fetch(`/api/discovery/area?${query}`, { signal });
-  if (!response.ok) throw new Error("Inventory unavailable");
-  const { data } = (await response.json()) as { data: InventoryArea };
-  return data;
+  return withTimeout(signal, INVENTORY_TIMEOUT_MS, async (signal) => {
+    const response = await fetch(`/api/discovery/area?${query}`, { signal });
+    if (!response.ok) throw new Error("Inventory unavailable");
+    const { data } = (await response.json()) as { data: InventoryArea };
+    return data;
+  });
 }
 
 export function useViewportInventory(
@@ -69,9 +71,7 @@ export function useViewportInventory(
         const controller = new AbortController();
         request = controller;
         try {
-          const data = await withTimeout(controller.signal, INVENTORY_TIMEOUT_MS, (signal) =>
-            fetchInventoryArea(viewport.bbox, signal),
-          );
+          const data = await fetchInventoryArea(viewport.bbox, controller.signal);
           if (controller.signal.aborted) return;
           lastResult = { bbox: viewport.bbox, data, time: Date.now() };
           onReady(data.stations);

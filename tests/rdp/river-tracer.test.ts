@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/river/trace/route";
 import { createRdpClient, type RdpClient } from "@/lib/rdp/client";
 import { RdpError, errorFromResponse } from "@/lib/rdp/errors";
-import type { RdpRequest } from "@/lib/rdp/transport";
+import { withDeadlineAndRetry, type RdpRequest } from "@/lib/rdp/transport";
 import {
   attribution,
   catchmentId,
@@ -278,5 +278,135 @@ describe("River Tracer application endpoint", () => {
     expect(response.status).toBe(status);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: { code } });
+  });
+});
+
+describe("River Tracer cold starts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** Runs the real deadline and retry rules over responses that arrive after a delay. */
+  function slowTransport(locateMs: number, routeMs = 0, locateStatus = 200) {
+    vi.useFakeTimers();
+    const attempts: string[] = [];
+    const signals: AbortSignal[] = [];
+    client = createRdpClient({
+      mode: "fixture",
+      log: vi.fn(),
+      transport: ({ path, timeoutMs, retryWithinMs, signal }) =>
+        withDeadlineAndRetry(
+          timeoutMs,
+          (signal) => {
+            const locate = path === "/v1/river/locate";
+            attempts.push(locate ? "locate" : "route");
+            signals.push(signal);
+            return new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => reject(new Error("aborted")));
+              setTimeout(
+                () =>
+                  resolve(
+                    locate
+                      ? Response.json(locateFixture(), { status: locateStatus })
+                      : Response.json(routeFixture()),
+                  ),
+                locate ? locateMs : routeMs,
+              );
+            });
+          },
+          { retryWithinMs, signal },
+        ),
+    });
+    return { attempts, signals };
+  }
+
+  it("returns a slow first trace with one request to each step", async () => {
+    const { attempts } = slowTransport(10_700, 5_000);
+    const response = GET(request());
+    await vi.advanceTimersByTimeAsync(15_700);
+    expect((await response).status).toBe(200);
+    expect(attempts).toEqual(["locate", "route"]);
+  });
+
+  it("times out a locate that never answers without repeating it", async () => {
+    const { attempts } = slowTransport(60_000);
+    const response = GET(request());
+    await vi.advanceTimersByTimeAsync(18_000);
+    expect((await response).status).toBe(504);
+    expect(attempts).toEqual(["locate"]);
+  });
+
+  it.each([
+    [1_000, 2],
+    [9_000, 1],
+  ])("retries a failed locate only within the original budget (%i ms)", async (ms, count) => {
+    const { attempts } = slowTransport(ms, 0, 503);
+    const response = GET(request());
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect((await response).status).toBe(503);
+    expect(attempts).toHaveLength(count);
+  });
+
+  it("applies one deadline to locate and trace together", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    const { attempts } = slowTransport(17_000, 14_000);
+    const response = GET(request());
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(attempts).toEqual(["locate", "route"]);
+    deadline.abort();
+    expect((await response).status).toBe(504);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(25_000);
+  });
+
+  it("stops at locate when the browser cancels", async () => {
+    const { attempts, signals } = slowTransport(10_700);
+    const browser = new AbortController();
+    const response = GET(new Request(request(), { signal: browser.signal }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    browser.abort();
+    expect((await response).status).toBe(499);
+    expect(signals[0].aborted).toBe(true);
+    expect(attempts).toEqual(["locate"]);
+  });
+
+  it("keeps a shared trace read running when only one of its callers disconnects", async () => {
+    const { attempts, signals } = slowTransport(100, 5_000);
+    const browser = new AbortController();
+    const cancelled = GET(new Request(request(), { signal: browser.signal }));
+    const waiting = GET(request());
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(attempts).toEqual(["locate", "locate", "route"]);
+    browser.abort();
+    expect((await cancelled).status).toBe(499);
+    expect(signals[2].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await waiting).status).toBe(200);
+    expect(attempts).toHaveLength(3);
+  });
+
+  it("frees a locate slot as soon as its browser disconnects", async () => {
+    const { attempts } = slowTransport(10_700);
+    const browser = new AbortController();
+    const first = GET(new Request(request(), { signal: browser.signal }));
+    const others = [1, 2].map((n) => GET(request(`lon=-1.${n}&lat=52.5&direction=upstream`)));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(attempts).toHaveLength(2);
+    browser.abort();
+    expect((await first).status).toBe(499);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect((await Promise.all(others)).map(({ status }) => status)).toEqual([200, 200]);
+  });
+
+  it("leaves shared read slots free while locates are slow", async () => {
+    const { attempts } = slowTransport(10_700);
+    const responses = [1, 2, 3].map((n) => GET(request(`lon=-1.${n}&lat=52.5&direction=upstream`)));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(attempts).toEqual(["locate", "locate"]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await Promise.all(responses)).map(({ status }) => status)).toEqual([200, 200, 200]);
   });
 });

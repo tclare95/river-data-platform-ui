@@ -57,7 +57,7 @@ export const CACHE_TTL_MS = Object.freeze({
   health: 60_000,
   history: 60_000,
 });
-const TIMEOUT_MS = Object.freeze({ short: 8_000, history: 20_000 });
+const TIMEOUT_MS = Object.freeze({ short: 8_000, locate: 18_000, history: 20_000 });
 
 export type HistoryQuery = {
   /** Inclusive; full ISO timestamp with `Z` or numeric offset. */
@@ -79,7 +79,7 @@ export type RdpClient = {
   getAggregate(id: string, resolution: Resolution): Promise<AggregateHistory>;
   getHistory(id: string, query: HistoryQuery): Promise<HistoryPage>;
   discoverArea(bbox: string, signal?: AbortSignal): Promise<InventoryArea>;
-  locateRiver(lon: string, lat: string): Promise<RiverLocation>;
+  locateRiver(lon: string, lat: string, signal?: AbortSignal): Promise<RiverLocation>;
   getUpstreamMeasurements(
     query: UpstreamMeasurementQuery,
     signal?: AbortSignal,
@@ -243,15 +243,24 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     now,
   });
   const summaryCache = createTtlCache(now, 32);
-  // A cold summary can take most of its 20 s budget. Two at once leave shared slots free for short reads.
-  const limitSummaries = createLimiter({
-    maxConcurrent: 2,
-    maxQueued: 8,
-    maxWaitMs: 8_000,
-    ratePerSecond: Number.POSITIVE_INFINITY,
-    burst: 1,
-    now,
-  });
+  const limitSlow = (maxConcurrent: number, maxWaitMs: number) =>
+    createLimiter({
+      maxConcurrent,
+      maxQueued: 8,
+      maxWaitMs,
+      ratePerSecond: Number.POSITIVE_INFINITY,
+      burst: 1,
+      now,
+    });
+  // Cold summaries can take most of their 20 s budget and cold locates over 10 s. Two of either and three
+  // together leave a shared slot free for short reads.
+  const limitSlowReads = limitSlow(3, 12_000);
+  const summaries = limitSlow(2, 8_000);
+  const locates = limitSlow(2, 12_000);
+  const limitSummaries: typeof limit = (run, signal) =>
+    summaries(() => limitSlowReads(run, signal), signal);
+  const limitLocates: typeof limit = (run, signal) =>
+    locates(() => limitSlowReads(run, signal), signal);
   const log =
     options.log ??
     ((event) => {
@@ -328,7 +337,11 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     }
   }
 
-  async function locateRiver(lon: string, lat: string): Promise<RiverLocation> {
+  async function locateRiver(
+    lon: string,
+    lat: string,
+    signal?: AbortSignal,
+  ): Promise<RiverLocation> {
     if (!isRiverCoordinate(lon, 180) || !isRiverCoordinate(lat, 90))
       throw new RdpError("INVALID_QUERY");
     return call(
@@ -336,10 +349,14 @@ export function createRdpClient(options: ClientOptions): RdpClient {
       {
         path: RIVER_LOCATE_PATH,
         query: { lon, lat },
-        timeoutMs: TIMEOUT_MS.short,
+        timeoutMs: TIMEOUT_MS.locate,
+        // The longer wait is for a cold start, not for a later retry.
+        retryWithinMs: TIMEOUT_MS.short,
         maxResponseBytes: 128 * 1024,
+        signal,
       },
       parseRiverLocation,
+      limitLocates,
     );
   }
 

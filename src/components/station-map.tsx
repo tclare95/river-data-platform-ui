@@ -51,6 +51,7 @@ import {
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import type { StationGroup } from "@/lib/discovery";
 import { parameterLabel } from "@/lib/labels";
+import { withTimeout } from "@/lib/with-timeout";
 import { writeExplorerParams } from "@/lib/explorer-state";
 import {
   GB_BOUNDS,
@@ -91,6 +92,19 @@ type Trace = {
 };
 
 const formatArea = new Intl.NumberFormat("en-GB", { maximumSignificantDigits: 6 });
+
+const SLOW_TRACE_MS = 4_000;
+// Longer than the route's 30 s limit, so its own answer normally arrives first.
+const TRACE_TIMEOUT_MS = 35_000;
+
+function TraceProgress() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_TRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? "Still tracing. This can take up to 30 seconds." : "Tracing river…";
+}
 
 function pointQuery([lon, lat]: TracePoint) {
   return new URLSearchParams({ lon: lon.toFixed(8), lat: lat.toFixed(8) });
@@ -236,6 +250,7 @@ export function StationMap({
   const rainfallPeriod = overlay && overlay !== "conditions" ? overlay : "";
   const rainfallEnabled = rainfallPeriod !== "";
   const [tracePending, setTracePending] = useState(false);
+  const [traceCount, setTraceCount] = useState(0);
   const [direction, setDirection] = useState<RiverDirection>(initialTrace?.direction ?? "upstream");
   const [trace, setTrace] = useState<Trace | undefined>(() =>
     initialTrace
@@ -367,6 +382,7 @@ export function StationMap({
       const controller = new AbortController();
       request.current = controller;
       setTracePending(true);
+      setTraceCount((count) => count + 1);
       const query = pointQuery(point);
       query.set("direction", direction);
       const commit = (result: TraceResult | null, error?: string, retired = false) => {
@@ -391,13 +407,18 @@ export function StationMap({
         }
       };
       try {
-        const response = await fetch(`/api/river/trace?${query}`, { signal: controller.signal });
-        const result = response.ok ? ((await response.json()) as { data: TraceResult }).data : null;
-        commit(
-          result,
-          traceErrors[response.status] ?? "River trace unavailable",
-          response.status === 410,
+        const { status, result } = await withTimeout(
+          controller.signal,
+          TRACE_TIMEOUT_MS,
+          async (signal) => {
+            const response = await fetch(`/api/river/trace?${query}`, { signal });
+            return {
+              status: response.status,
+              result: response.ok ? ((await response.json()) as { data: TraceResult }).data : null,
+            };
+          },
         );
+        commit(result, traceErrors[status] ?? "River trace unavailable", status === 410);
         return { result, signal: controller.signal };
       } catch {
         commit(null, "River trace unavailable");
@@ -1202,13 +1223,15 @@ export function StationMap({
         {!unavailable && (status !== "ready" || choosingTracePoint || tracePending) ? (
           <div className="absolute top-2 left-2 z-20 max-w-[min(26rem,calc(100%-4rem))] space-y-2 rounded-md bg-surface p-2 text-sm shadow [@media(scripting:none)]:hidden">
             <p role="status" className="text-ink-muted">
-              {choosingTracePoint
-                ? "Select a river point to trace upstream"
-                : tracePending
-                  ? "Tracing river…"
-                  : status === "loading"
-                    ? "Loading map…"
-                    : "Map partly loaded"}
+              {choosingTracePoint ? (
+                "Select a river point to trace upstream"
+              ) : tracePending ? (
+                <TraceProgress key={traceCount} />
+              ) : status === "loading" ? (
+                "Loading map…"
+              ) : (
+                "Map partly loaded"
+              )}
             </p>
             {choosingTracePoint || tracePending ? (
               <div className="flex flex-wrap gap-2">
