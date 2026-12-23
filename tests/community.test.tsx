@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createCheckAuthorization } from "@clerk/shared/authorization";
+import { isReverificationHint, reverificationError } from "@clerk/shared/authorization-errors";
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { community } from "@/lib/community";
 import { deleteMyAccount } from "@/app/account/actions";
-import { Accounts, DeleteAccount, MeasurementAction } from "@/components/community";
+import { AccountNav, Accounts, DeleteAccount, MeasurementAction } from "@/components/community";
 import AccountPage from "@/app/account/page";
 
 const mocks = vi.hoisted(() => ({
@@ -11,19 +14,31 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   deleteUser: vi.fn(),
   signOut: vi.fn(),
+  verify: vi.fn(),
+  revalidate: vi.fn(),
+  userButton: vi.fn(),
   fetch: vi.fn(),
 }));
 vi.mock("@clerk/nextjs/server", () => ({
   auth: mocks.session,
   clerkClient: async () => ({ users: { getUser: mocks.getUser, deleteUser: mocks.deleteUser } }),
+  reverificationError,
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.session,
   useClerk: () => ({ signOut: mocks.signOut }),
+  // Clerk's hook: on the server's hint, check the person, then call once more.
+  useReverification: (call: () => Promise<object>) => async () => {
+    const result = await call();
+    if (!isReverificationHint(result)) return result;
+    await mocks.verify(result.clerk_error.metadata?.reverification);
+    return call();
+  },
+  UserButton: mocks.userButton,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("next/server", () => ({ connection: vi.fn() }));
 beforeEach(() => {
   vi.stubGlobal("fetch", mocks.fetch);
@@ -124,6 +139,20 @@ it("exposes review controls only with a review queue", async () => {
 
 describe("account deletion", () => {
   const empty = () => Response.json({ following: [], requests: [], review: null });
+  /** A real Clerk check over the session's factor ages in minutes. -1 means that factor was never verified. */
+  function session(ages: [number, number] | null, more = {}) {
+    mocks.session.mockReturnValue({
+      userId: "user_one",
+      isLoaded: true,
+      has: createCheckAuthorization({ userId: "user_one", factorVerificationAge: ages } as never),
+      ...more,
+    });
+  }
+  beforeEach(() => {
+    session([0, -1]);
+    mocks.fetch.mockImplementation(async () => empty());
+    mocks.signOut.mockResolvedValue(undefined);
+  });
   async function confirmDeletion() {
     const user = userEvent.setup();
     render(
@@ -133,55 +162,120 @@ describe("account deletion", () => {
     );
     await user.click(screen.getByRole("button", { name: "Delete account" }));
     expect(mocks.fetch).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await user.click(await screen.findByRole("button", { name: "Delete permanently" }));
     return user;
   }
 
-  it("removes community data before the identity, then signs out", async () => {
+  it("removes community data before the identity, sweeps again, then signs out", async () => {
+    const order: string[] = [];
     mocks.fetch.mockImplementation(async () => {
-      expect(mocks.deleteUser).not.toHaveBeenCalled();
+      order.push("data");
       return empty();
     });
-    mocks.signOut.mockResolvedValue(undefined);
+    mocks.deleteUser.mockImplementation(async () => order.push("identity"));
     await confirmDeletion();
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
-    expect(mocks.fetch).toHaveBeenCalledWith(
-      "https://community.test/community",
-      expect.objectContaining({
-        headers: expect.objectContaining({ "X-Clerk-Subject": "user_one" }),
-        body: JSON.stringify({ action: "delete", key: "" }),
-      }),
-    );
+    expect(order).toEqual(["data", "identity", "data"]);
+    for (const [url, init] of mocks.fetch.mock.calls) {
+      expect(url).toBe("https://community.test/community");
+      expect(init.headers).toMatchObject({ "X-Clerk-Subject": "user_one" });
+      expect(init.body).toBe(JSON.stringify({ action: "delete", key: "" }));
+    }
     expect(mocks.deleteUser.mock.calls).toEqual([["user_one"]]);
+  });
+
+  it("clears nothing until a recent sign-in check passes", async () => {
+    session([11, -1]);
+    mocks.verify.mockRejectedValueOnce(
+      new ClerkRuntimeError("Cancelled", { code: "reverification_cancelled" }),
+    );
+    const user = await confirmDeletion();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your account wasn’t deleted. Confirm it’s you to continue. If you can’t, sign out, sign in again",
+    );
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+    mocks.verify.mockImplementationOnce(async () => session([0, -1]));
+    await user.click(await screen.findByRole("button", { name: "Delete permanently" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
+    expect(mocks.verify).toHaveBeenLastCalledWith("strict");
+  });
+
+  it.each([
+    ["a stale second factor", [0, 30]],
+    ["a session without verification times", null],
+  ] as const)("enforces the check on the server for %s", async (_, ages) => {
+    session(ages as [number, number] | null);
+    expect(await deleteMyAccount()).toHaveProperty("clerk_error.reason", "reverification-error");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
   });
 
   it("keeps the identity when community data can't be removed, and allows a retry", async () => {
     // An older platform release answers "invalid".
     mocks.fetch.mockResolvedValueOnce(Response.json({ error: "invalid" }, { status: 400 }));
     const user = await confirmDeletion();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t delete your account");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Some of your data may already be removed",
+    );
     expect(mocks.deleteUser).not.toHaveBeenCalled();
     expect(mocks.signOut).not.toHaveBeenCalled();
-    mocks.fetch.mockResolvedValueOnce(empty());
-    mocks.signOut.mockResolvedValue(undefined);
-    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    expect(mocks.revalidate).toHaveBeenCalledWith("/account");
+    await user.click(await screen.findByRole("button", { name: "Delete permanently" }));
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
   });
 
-  it("reports a failed identity deletion without details, and accepts one already gone", async () => {
-    mocks.fetch.mockImplementation(async () => empty());
+  it("refreshes the page after a failed identity deletion, without details", async () => {
     mocks.deleteUser.mockRejectedValueOnce(new Error("private-detail"));
     const failed = await deleteMyAccount();
-    expect(failed).toHaveProperty("error", expect.stringContaining("Try again"));
+    expect(failed).toHaveProperty("error", expect.stringContaining("your account remains"));
     expect(JSON.stringify(failed)).not.toContain("private-detail");
-    mocks.deleteUser.mockRejectedValueOnce(Object.assign(new Error(), { status: 404 }));
-    expect(await deleteMyAccount()).toEqual({ deleted: true });
+    expect(mocks.revalidate).toHaveBeenCalledWith("/account");
   });
 
-  it.each([{ userId: null }, { userId: "user_one", actor: { sub: "user_two" } }])(
+  it("succeeds when the identity is already gone or the last sweep fails", async () => {
+    mocks.deleteUser.mockRejectedValueOnce(Object.assign(new Error(), { status: 404 }));
+    mocks.fetch.mockResolvedValueOnce(empty()).mockRejectedValueOnce(new Error("private-detail"));
+    expect(await deleteMyAccount()).toEqual({ deleted: true });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("says what remains, and keeps keyboard focus in the section", async () => {
+    mocks.fetch.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+    const user = await confirmDeletion();
+    // The label returns once the attempt has finished.
+    const remove = await screen.findByRole("button", { name: "Delete permanently" });
+    expect(remove).toHaveAccessibleDescription(
+      "This permanently deletes your account and follows. Your requests stay, with no link to you. Backups are erased within 35 days.",
+    );
+    await screen.findByRole("alert");
+    expect(remove).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Delete account" });
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("keeps Clerk's own delete option hidden", () => {
+    session([0, -1], { isSignedIn: true });
+    render(
+      <Accounts enabled>
+        <AccountNav />
+      </Accounts>,
+    );
+    expect(mocks.userButton.mock.calls[0][0]).toMatchObject({
+      userProfileProps: {
+        appearance: { elements: { profileSection__danger: { display: "none" } } },
+      },
+    });
+  });
+
+  it.each([{ userId: null }, { actor: { sub: "user_two" } }])(
     "refuses the session %j",
-    async (session) => {
-      mocks.session.mockReturnValue(session);
+    async (more) => {
+      session([0, -1], more);
       expect(await deleteMyAccount()).toEqual({ error: "Sign in to continue." });
       expect(mocks.fetch).not.toHaveBeenCalled();
       expect(mocks.deleteUser).not.toHaveBeenCalled();

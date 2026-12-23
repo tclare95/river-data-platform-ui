@@ -251,7 +251,7 @@ Clerk proxy middleware leaves public paths open. Server actions authenticate the
 
 The area adapter exposes a lowercase SHA-256 hex key over UTF-8 `providerId:providerMeasureId` for supported unpublished measurements in fresh EA inventory at unique stations without reported issues. The key identifies the target and grants no permissions. The service resolves it again before admission. The account page links published IDs through the existing measurement detail route. Refresh to see new decisions.
 
-**Delete account** on `/account` calls the community service's `delete` for the session's subject, then deletes the Clerk user. The identity goes last, so a failure at either step can be retried. A request stays in place for anyone else who joined it, without its link to the deleted person. See [RDP account deletion](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#account-deletion). Clerk's own profile deletion would skip the community service, so the profile hides it. Also turn off self-deletion under user permissions in each Clerk instance, because hiding it isn't a control. Release the RDP `delete` action to a stage before this UI.
+**Delete account** on `/account` calls the community service's `delete` for the session's subject, then deletes the Clerk user. It first requires a Clerk sign-in check within the last 10 minutes, enforced on the server before anything is cleared. The check uses the second factor when the person has one. A person whose sign-in method Clerk can't check in place can sign out and in again, which also passes. The identity goes last, so a failure at either step can be retried. A second `delete` follows, because another tab's session token can outlive the user by about a minute. Data saved after that call would remain. A request stays in place for anyone else who joined it, without its link to the deleted person. See [RDP account deletion](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#account-deletion). Clerk's own profile deletion would skip the community service, so the profile hides it. **Straight after deploying this UI, turn off self-deletion in each Clerk instance's dashboard.** Hiding it isn't a control. Release the RDP `delete` action to a stage before this UI.
 
 Follows are server-side bookmarks of published measurements, as defined in [RDP follow semantics](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#follow-semantics). `MeasurementAction` adds them on station and measurement pages, and `/account` lists and removes them. Keep device-local favourites and views in separate storage and components. Never send them through `changeMeasurement` or merge them on sign-in. `tests/fixtures/community-journey.json` is an identical copy of the RDP wire fixture, so change both together.
 
@@ -284,8 +284,9 @@ a rate limit, so update this section with any change.
 
 ### RDP inventory status
 
-Production RDP has EA inventory reads and the UI caller grant. Staging inventory is disabled, so Preview and local
-fixtures show inventory unavailable at eligible zooms. The RDP evidence records an operator inventory read and the
+Production RDP has EA inventory reads and the UI caller grant. Staging inventory has been enabled since
+12 December 2026, without a refresh schedule, so Preview needs a manual refresh once the data is stale. Local fixtures
+show inventory unavailable at eligible zooms. The RDP evidence records an operator inventory read and the
 caller grant. A browser-to-RDP production smoke for inventory and request cancellation remains unrecorded.
 See [RDP inventory status](https://github.com/tclare95/river-data-platform/blob/main/docs/INVENTORY.md).
 

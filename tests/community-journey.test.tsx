@@ -17,10 +17,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@clerk/nextjs/server", () => ({
   auth: mocks.auth,
   clerkClient: async () => ({ users: { getUser: mocks.getUser, deleteUser: mocks.deleteUser } }),
+  reverificationError: vi.fn(),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ userId: "user_session", isLoaded: true, isSignedIn: true }),
   useClerk: () => ({ signOut: vi.fn() }),
+  useReverification: (call: unknown) => call,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -39,7 +41,7 @@ const settings = {
   CLERK_SECRET_KEY: "test",
 };
 function signIn(userId: string, verified = true) {
-  mocks.auth.mockResolvedValue({ userId });
+  mocks.auth.mockResolvedValue({ userId, has: () => true });
   mocks.getUser.mockResolvedValue({
     id: userId,
     primaryEmailAddress: { verification: { status: verified ? "verified" : "unverified" } },
@@ -58,7 +60,7 @@ const step = (name: string) => journey.find((entry) => entry.step === name)!;
 async function play(name: string) {
   const { request, response, status } = step(name);
   signIn(request.subject, request.verified);
-  mocks.post.mockReset().mockResolvedValue(Response.json(response, { status }));
+  mocks.post.mockReset().mockImplementation(async () => Response.json(response, { status }));
   cleanup();
   if (request.action === "list") {
     render(<Accounts enabled>{await AccountPage()}</Accounts>);
@@ -74,8 +76,9 @@ describe("recorded community journey", () => {
       await play(name);
       if (name === "unverified request") expect(mocks.post).not.toHaveBeenCalled();
       else {
-        expect(mocks.post).toHaveBeenCalledTimes(1);
-        expect(JSON.parse(mocks.post.mock.calls[0][0])).toEqual(request);
+        // Deletion repeats its call once the identity is gone.
+        expect(mocks.post).toHaveBeenCalledTimes(request.action === "delete" ? 2 : 1);
+        for (const [body] of mocks.post.mock.calls) expect(JSON.parse(body)).toEqual(request);
       }
     }
   });
