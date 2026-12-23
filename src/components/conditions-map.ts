@@ -9,10 +9,12 @@ import {
 import { epochMs } from "@/lib/rdp/contract";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 import type { StationFilters } from "@/lib/station-markers";
+import { withTimeout } from "@/lib/with-timeout";
 
 const MIN_ZOOM = 11;
 const MAX_LABELS = 4;
 const SETTLE_MS = 400;
+const SUMMARY_TIMEOUT_MS = 30_000;
 const CACHE_MS = 60_000;
 const RETRY_MS = 15_000;
 const MAX_CACHE_ENTRIES = 128;
@@ -170,10 +172,11 @@ export function useConditionsMap(
           if (!entry || entry.expiresAt <= Date.now()) {
             let data: SummaryResponse | null = null;
             try {
-              const response = await fetch(`/api/measurements/${encodeURIComponent(id)}/summary`, {
-                signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+              data = await withTimeout(request.signal, SUMMARY_TIMEOUT_MS, async (signal) => {
+                const url = `/api/measurements/${encodeURIComponent(id)}/summary`;
+                const response = await fetch(url, { signal });
+                return response.ok ? ((await response.json()) as SummaryResponse) : null;
               });
-              if (response.ok) data = (await response.json()) as SummaryResponse;
             } catch {
               // The annotation reports unavailable and the next refresh can retry.
             }
