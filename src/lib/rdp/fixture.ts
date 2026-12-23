@@ -6,6 +6,7 @@
  * deterministically. The UI labels fixture mode visibly, and Vercel Production refuses it (see config.ts).
  * The fixture cursor is a plain offset, not RDP's AEAD cursor.
  */
+import { boundaries, resolutionOf } from "./aggregates";
 import { RdpError } from "./errors";
 import type { RdpTransport } from "./transport";
 import { UPSTREAM_MEASUREMENTS_PATH } from "./upstream-measurements";
@@ -244,6 +245,56 @@ function decodeCursor(cursor: string): number {
 function history(measure: FixtureMeasure, query: Readonly<Record<string, string>>, now: number) {
   const from = Date.parse(query.from ?? "");
   const to = Date.parse(query.to ?? "");
+  const resolution = resolutionOf(query.resolution);
+  if (resolution) {
+    const bounds = boundaries(resolution, to);
+    const last = newest(measure, now);
+    const rain = isTotal(measure);
+    const data = bounds.slice(1).map((end, i) => {
+      const start = bounds[i];
+      const values: number[] = [];
+      for (let t = start; last !== null && t < end && t <= last; t += QUARTER_HOUR)
+        if (!measure.missing?.(t / QUARTER_HOUR)) values.push(measure.sample(t / QUARTER_HOUR));
+      const expected = (end - start) / QUARTER_HOUR;
+      const sum = values.reduce((a, b) => a + b, 0);
+      const samples = !rain && values.length > 0;
+      return {
+        from: iso(start),
+        to: iso(end),
+        expected,
+        reported: values.length,
+        eligible: values.length,
+        minimum: samples ? Math.min(...values) : null,
+        maximum: samples ? Math.max(...values) : null,
+        mean: samples
+          ? Math.min(Math.max(...values), Math.max(Math.min(...values), sum / values.length))
+          : null,
+        totalMm: rain && expected === values.length ? round(sum, 2) : null,
+        labelConvention: rain ? "period_end" : null,
+      };
+    });
+    const { measurementId, parameter, unit, datum } = measure.wire;
+    return {
+      data,
+      meta: {
+        measurementId,
+        parameter,
+        unit,
+        datum,
+        resolution,
+        from: iso(from),
+        to: iso(to),
+        basis: rain ? "period_labels" : "samples",
+        intervalSeconds: 900,
+        requestAsOf: iso(now),
+        cutoff: iso(now - 365 * 86_400_000),
+        coverage: {
+          status: "unknown",
+          gaps: [{ from: iso(from), to: iso(to), reason: "unknown" }],
+        },
+      },
+    };
+  }
   const limit = Number(query.limit ?? "2000");
   if (
     !Number.isFinite(from) ||

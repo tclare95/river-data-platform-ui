@@ -1,3 +1,7 @@
+import Link from "next/link";
+import { periods, type Resolution } from "@/lib/rdp/aggregates";
+import { SummaryHistory, readSummary } from "./summary-history";
+import { rangeClass } from "./history-controls";
 import { Suspense, use } from "react";
 import { CoverageNote, knownGaps, RangeNav } from "@/components/history/history-controls";
 import { Announce } from "@/components/history/announce";
@@ -157,11 +161,13 @@ async function readHistory(measurement: PublicMeasurement, range: HistoryRange) 
  * back by a multi-page history read.
  */
 export function MeasurementHistory({
+  resolution,
   measurement,
   range,
 }: {
   measurement: PublicMeasurement;
   range: HistoryRange;
+  resolution?: Resolution;
 }) {
   const heading = (
     <h2 id="history" className="text-lg font-semibold tracking-tight">
@@ -173,24 +179,52 @@ export function MeasurementHistory({
       <div className="flex flex-wrap items-center justify-between gap-3">
         {heading}
         <RangeNav
-          range={range}
+          range={resolution ? undefined : range}
           hrefFor={(key) => `${measurementPath(measurement.measurementId)}?range=${key}`}
         />
       </div>
+      <nav aria-label="Summarised history" className="mt-3 flex flex-wrap gap-1">
+        {Object.entries(periods).map(([key, period]) => (
+          <Link
+            key={key}
+            prefetch={false}
+            scroll={false}
+            aria-current={key === resolution ? "page" : undefined}
+            className={rangeClass(key === resolution)}
+            href={`${measurementPath(measurement.measurementId)}?range=${key}`}
+          >
+            {period.label}
+          </Link>
+        ))}
+      </nav>
       <p id={STATUS_ID} role="status" className="sr-only" />
       <div className="mt-4">
-        <Suspense
-          key={range}
-          fallback={
-            <LoadingState label={`Loading ${HISTORY_RANGES[range].label} of history`} lines={6} />
-          }
-        >
-          <LoadedHistory
-            measurement={measurement}
-            range={range}
-            result={readHistory(measurement, range)}
-          />
-        </Suspense>
+        {resolution ? (
+          <Suspense
+            key={resolution}
+            fallback={<LoadingState label="Loading summaries" lines={6} />}
+          >
+            <SummaryHistory
+              result={readSummary(measurement.measurementId, resolution)}
+              measurement={measurement}
+              resolution={resolution}
+              statusId={STATUS_ID}
+            />
+          </Suspense>
+        ) : (
+          <Suspense
+            key={range}
+            fallback={
+              <LoadingState label={`Loading ${HISTORY_RANGES[range].label} of history`} lines={6} />
+            }
+          >
+            <LoadedHistory
+              measurement={measurement}
+              range={range}
+              result={readHistory(measurement, range)}
+            />
+          </Suspense>
+        )}
       </div>
     </section>
   );
