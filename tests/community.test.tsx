@@ -1,17 +1,25 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { community } from "@/lib/community";
-import { Accounts, MeasurementAction } from "@/components/community";
+import { deleteMyAccount } from "@/app/account/actions";
+import { Accounts, DeleteAccount, MeasurementAction } from "@/components/community";
 import AccountPage from "@/app/account/page";
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), getUser: vi.fn(), fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  session: vi.fn(),
+  getUser: vi.fn(),
+  deleteUser: vi.fn(),
+  signOut: vi.fn(),
+  fetch: vi.fn(),
+}));
 vi.mock("@clerk/nextjs/server", () => ({
   auth: mocks.session,
-  clerkClient: async () => ({ users: { getUser: mocks.getUser } }),
+  clerkClient: async () => ({ users: { getUser: mocks.getUser, deleteUser: mocks.deleteUser } }),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.session,
+  useClerk: () => ({ signOut: mocks.signOut }),
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -112,4 +120,71 @@ it("exposes review controls only with a review queue", async () => {
   render(<Accounts enabled>{await AccountPage()}</Accounts>);
   expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
+});
+
+describe("account deletion", () => {
+  const empty = () => Response.json({ following: [], requests: [], review: null });
+  async function confirmDeletion() {
+    const user = userEvent.setup();
+    render(
+      <Accounts enabled>
+        <DeleteAccount />
+      </Accounts>,
+    );
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    return user;
+  }
+
+  it("removes community data before the identity, then signs out", async () => {
+    mocks.fetch.mockImplementation(async () => {
+      expect(mocks.deleteUser).not.toHaveBeenCalled();
+      return empty();
+    });
+    mocks.signOut.mockResolvedValue(undefined);
+    await confirmDeletion();
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      "https://community.test/community",
+      expect.objectContaining({
+        headers: expect.objectContaining({ "X-Clerk-Subject": "user_one" }),
+        body: JSON.stringify({ action: "delete", key: "" }),
+      }),
+    );
+    expect(mocks.deleteUser.mock.calls).toEqual([["user_one"]]);
+  });
+
+  it("keeps the identity when community data can't be removed, and allows a retry", async () => {
+    // An older platform release answers "invalid".
+    mocks.fetch.mockResolvedValueOnce(Response.json({ error: "invalid" }, { status: 400 }));
+    const user = await confirmDeletion();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t delete your account");
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    mocks.fetch.mockResolvedValueOnce(empty());
+    mocks.signOut.mockResolvedValue(undefined);
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
+  });
+
+  it("reports a failed identity deletion without details, and accepts one already gone", async () => {
+    mocks.fetch.mockImplementation(async () => empty());
+    mocks.deleteUser.mockRejectedValueOnce(new Error("private-detail"));
+    const failed = await deleteMyAccount();
+    expect(failed).toHaveProperty("error", expect.stringContaining("Try again"));
+    expect(JSON.stringify(failed)).not.toContain("private-detail");
+    mocks.deleteUser.mockRejectedValueOnce(Object.assign(new Error(), { status: 404 }));
+    expect(await deleteMyAccount()).toEqual({ deleted: true });
+  });
+
+  it.each([{ userId: null }, { userId: "user_one", actor: { sub: "user_two" } }])(
+    "refuses the session %j",
+    async (session) => {
+      mocks.session.mockReturnValue(session);
+      expect(await deleteMyAccount()).toEqual({ error: "Sign in to continue." });
+      expect(mocks.fetch).not.toHaveBeenCalled();
+      expect(mocks.deleteUser).not.toHaveBeenCalled();
+    },
+  );
 });

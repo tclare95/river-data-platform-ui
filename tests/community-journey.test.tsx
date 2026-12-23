@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { changeMeasurement } from "@/app/account/actions";
+import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
 import AccountPage from "@/app/account/page";
 import { Accounts } from "@/components/community";
 import { community, type CommunityAction } from "@/lib/community";
@@ -8,13 +8,19 @@ import { parseInventoryPage } from "@/lib/rdp/inventory";
 // Recorded from the RDP Lambda handler. RDP keeps an identical copy (tests/RiverDataPlatform.Tests/fixtures).
 import journey from "./fixtures/community-journey.json";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), getUser: vi.fn(), post: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  getUser: vi.fn(),
+  deleteUser: vi.fn(),
+  post: vi.fn(),
+}));
 vi.mock("@clerk/nextjs/server", () => ({
   auth: mocks.auth,
-  clerkClient: async () => ({ users: { getUser: mocks.getUser } }),
+  clerkClient: async () => ({ users: { getUser: mocks.getUser, deleteUser: mocks.deleteUser } }),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ userId: "user_session", isLoaded: true, isSignedIn: true }),
+  useClerk: () => ({ signOut: vi.fn() }),
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -58,6 +64,7 @@ async function play(name: string) {
     render(<Accounts enabled>{await AccountPage()}</Accounts>);
     return;
   }
+  if (request.action === "delete") return deleteMyAccount();
   return changeMeasurement(request.action as CommunityAction, request.key);
 }
 
@@ -140,6 +147,15 @@ describe("recorded community journey", () => {
     });
   });
 
+  it("deletes one account and keeps a request other people joined", async () => {
+    expect(await play("delete account")).toEqual({ deleted: true });
+    expect(mocks.deleteUser).toHaveBeenCalledWith(step("delete account").request.subject);
+    await play("deleted account");
+    expect(screen.getByText("No requests yet.")).toBeVisible();
+    await play("joined request after deletion");
+    expect(screen.getByText("Awaiting publication")).toBeVisible();
+  });
+
   it("shows review controls to the reviewer only", async () => {
     await play("review queue");
     expect(screen.getByText(/environment-agency \/ 4131-level-stage-i-15_min-mASD/)).toBeVisible();
@@ -154,7 +170,7 @@ describe("recorded community journey", () => {
 });
 
 describe("session boundary", () => {
-  it.each(["list", "backfill", "__proto__"])("refuses the action %s", async (action) => {
+  it.each(["list", "delete", "backfill", "__proto__"])("refuses the action %s", async (action) => {
     expect(await changeMeasurement(action as CommunityAction, "ea-one")).toHaveProperty("error");
     expect(mocks.post).not.toHaveBeenCalled();
   });

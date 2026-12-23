@@ -28,15 +28,16 @@ const errors: Record<string, string> = {
   conflict: "This request changed. Refresh to see its current status.",
 };
 const unavailable = "Your measurements are unavailable.";
+const signIn = "Sign in to continue.";
 
 export async function community(
-  action: CommunityAction | "list",
+  action: CommunityAction | "list" | "delete",
   key = "",
 ): Promise<{ account: Account } | { error: string }> {
   if (!accountsEnabled()) return { error: unavailable };
   try {
     const { userId, actor } = await auth();
-    if (!userId || actor) return { error: "Sign in to continue." };
+    if (!userId || actor) return { error: signIn };
     let verified = false;
     if (action === "request" || action === "approve") {
       const user = await (await clerkClient()).users.getUser(userId);
@@ -83,4 +84,28 @@ export async function community(
   } catch {
     return { error: unavailable };
   }
+}
+
+/**
+ * Removes the signed-in person's follows and requests, then their Clerk user. The identity goes last because every retry
+ * needs it. Repeating either step is safe.
+ */
+export async function deleteAccount(): Promise<{ deleted: true } | { error: string }> {
+  const removed = await community("delete");
+  if ("error" in removed)
+    return {
+      error: removed.error === signIn ? signIn : "Couldn’t delete your account. Try again.",
+    };
+  try {
+    const { userId } = await auth();
+    if (!userId) return { error: signIn };
+    await (await clerkClient()).users.deleteUser(userId);
+  } catch (error) {
+    // Already deleted by an earlier attempt whose answer was lost.
+    if ((error as { status?: number } | null)?.status !== 404)
+      return {
+        error: "Your follows and requests were removed, but your account wasn’t. Try again.",
+      };
+  }
+  return { deleted: true };
 }
