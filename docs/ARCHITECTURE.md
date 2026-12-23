@@ -81,7 +81,8 @@ with the approved polygon and excludes other source feature properties, sample i
 
 Tracer shares the observation adapter's limiter, OIDC exchange and signed transport. Locate is capped at 128 KiB
 and 18 seconds, because its first call on a new instance takes over 10 seconds. It retries only within the
-first 8 seconds, and at most two run at once so short reads keep free slots. Release-scoped traces have a
+first 8 seconds, and at most two run at once. Locates and history summaries share
+a cap of three, so one of the four slots stays free for other reads. Release-scoped traces have a
 15-second budget and the signed transport's body cap. One 25-second deadline covers both. The private
 in-process cache holds up to eight validated release/sample/direction/geometry results for one hour, with failed
 reads evicted. Coordinate queries and public responses are uncached. The public JSON cap is 4 MiB. Include the
@@ -295,7 +296,7 @@ Historical EA rainfall retains the provider quality and completeness flags. The 
 Measurement detail links use `?range=hour|day|week|month` for 168 hours, 365 days, 156 Monday weeks or 36 months.
 They request whole elapsed UTC buckets in one signed observations call with `resolution`. The adapter validates the
 series, bounds, counts, unit, datum and rainfall completeness and rejects truncated responses. Identical requests share one
-read, cached for a minute. At most two summaries run per instance, so short reads keep free slots. No raw fallback. Fixture mode derives the same views from synthetic samples. Rainfall groups native
+read, cached for a minute. At most two summaries run per instance, within the three-read cap shared with river locates. No raw fallback. Fixture mode derives the same views from synthetic samples. Rainfall groups native
 labels, so check the convention column before interpreting a physical period. Existing raw ranges, recent changes and
 comparison retain their separate short windows.
 

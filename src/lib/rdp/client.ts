@@ -243,24 +243,24 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     now,
   });
   const summaryCache = createTtlCache(now, 32);
-  // A cold summary can take most of its 20 s budget. Two at once leave shared slots free for short reads.
-  const limitSummaries = createLimiter({
-    maxConcurrent: 2,
-    maxQueued: 8,
-    maxWaitMs: 8_000,
-    ratePerSecond: Number.POSITIVE_INFINITY,
-    burst: 1,
-    now,
-  });
-  // A cold locate takes over 10 s. Two at once leave shared slots free for short reads.
-  const limitLocates = createLimiter({
-    maxConcurrent: 2,
-    maxQueued: 8,
-    maxWaitMs: 12_000,
-    ratePerSecond: Number.POSITIVE_INFINITY,
-    burst: 1,
-    now,
-  });
+  const limitSlow = (maxConcurrent: number, maxWaitMs: number) =>
+    createLimiter({
+      maxConcurrent,
+      maxQueued: 8,
+      maxWaitMs,
+      ratePerSecond: Number.POSITIVE_INFINITY,
+      burst: 1,
+      now,
+    });
+  // Cold summaries can take most of their 20 s budget and cold locates over 10 s. Two of either and three
+  // together leave a shared slot free for short reads.
+  const limitSlowReads = limitSlow(3, 12_000);
+  const summaries = limitSlow(2, 8_000);
+  const locates = limitSlow(2, 12_000);
+  const limitSummaries: typeof limit = (run, signal) =>
+    summaries(() => limitSlowReads(run, signal), signal);
+  const limitLocates: typeof limit = (run, signal) =>
+    locates(() => limitSlowReads(run, signal), signal);
   const log =
     options.log ??
     ((event) => {

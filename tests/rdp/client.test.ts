@@ -4,6 +4,7 @@ import { CACHE_TTL_MS, createLimiter, createRdpClient } from "@/lib/rdp/client";
 import { RdpError } from "@/lib/rdp/errors";
 import { createFixtureTransport } from "@/lib/rdp/fixture";
 import type { RdpRequest } from "@/lib/rdp/transport";
+import { locateFixture } from "./river-tracer-fixtures";
 
 function setup() {
   let now = Date.parse("2026-11-19T12:07:00Z");
@@ -154,6 +155,38 @@ describe("summaries", () => {
     await vi.waitFor(() => expect(summaries()).toBe(2));
     await expect(client.getLatest(["ea-colwick-level"])).resolves.toBeDefined();
     expect(summaries()).toBe(2);
+    for (let i = 0; i < 4; i++) {
+      await vi.waitFor(() => expect(release.length).toBeGreaterThan(i));
+      release[i]();
+    }
+    await expect(Promise.all(reads)).resolves.toHaveLength(4);
+  });
+
+  it("keeps a slot for the latest reading while locates and summaries are both slow", async () => {
+    const fixture = createFixtureTransport(() => Date.now());
+    const release: Array<() => void> = [];
+    let slow = 0;
+    const client = createRdpClient({
+      mode: "fixture",
+      log: () => undefined,
+      ratePerSecond: Number.POSITIVE_INFINITY,
+      transport: async (request) => {
+        const locate = request.path === "/v1/river/locate";
+        if (!locate && !request.query.resolution) return fixture(request);
+        slow++;
+        await new Promise<void>((resolve) => release.push(resolve));
+        return locate ? locateFixture() : fixture(request);
+      },
+    });
+    const reads = [
+      client.locateRiver("-1.1", "52.5"),
+      client.locateRiver("-1.2", "52.5"),
+      client.getAggregate("ea-colwick-level", "week"),
+      client.getAggregate("ea-colwick-level", "month"),
+    ];
+    await vi.waitFor(() => expect(slow).toBe(3));
+    await expect(client.getLatest(["ea-colwick-level"])).resolves.toBeDefined();
+    expect(slow).toBe(3);
     for (let i = 0; i < 4; i++) {
       await vi.waitFor(() => expect(release.length).toBeGreaterThan(i));
       release[i]();

@@ -3652,6 +3652,24 @@ describe("measurement explorer", () => {
       expect(screen.getByText("Tracing river…")).toBeVisible();
     });
 
+    it("restarts the wait message when a new trace replaces a slow one", async () => {
+      addPublishedPositions();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      const fetchTrace = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => undefined));
+      vi.stubGlobal("fetch", fetchTrace);
+      render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Kegworth ·/ }));
+      const trace = screen.getByRole("button", { name: "Trace upstream" });
+      fireEvent.click(trace);
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(screen.getByText(slowMessage)).toBeVisible();
+      fireEvent.click(trace);
+      expect(fetchTrace).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Tracing river…")).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(screen.getByText(slowMessage)).toBeVisible();
+    });
+
     it("cancels during a long wait", async () => {
       const fetchTrace = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => undefined));
       await startTrace(fetchTrace);

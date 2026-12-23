@@ -250,6 +250,7 @@ export function StationMap({
   const rainfallPeriod = overlay && overlay !== "conditions" ? overlay : "";
   const rainfallEnabled = rainfallPeriod !== "";
   const [tracePending, setTracePending] = useState(false);
+  const [traceCount, setTraceCount] = useState(0);
   const [direction, setDirection] = useState<RiverDirection>(initialTrace?.direction ?? "upstream");
   const [trace, setTrace] = useState<Trace | undefined>(() =>
     initialTrace
@@ -381,6 +382,7 @@ export function StationMap({
       const controller = new AbortController();
       request.current = controller;
       setTracePending(true);
+      setTraceCount((count) => count + 1);
       const query = pointQuery(point);
       query.set("direction", direction);
       const commit = (result: TraceResult | null, error?: string, retired = false) => {
@@ -1224,7 +1226,7 @@ export function StationMap({
               {choosingTracePoint ? (
                 "Select a river point to trace upstream"
               ) : tracePending ? (
-                <TraceProgress />
+                <TraceProgress key={traceCount} />
               ) : status === "loading" ? (
                 "Loading map…"
               ) : (

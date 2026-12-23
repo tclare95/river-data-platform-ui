@@ -371,6 +371,36 @@ describe("River Tracer cold starts", () => {
     expect(attempts).toEqual(["locate"]);
   });
 
+  it("keeps a shared trace read running when only one of its callers disconnects", async () => {
+    const { attempts, signals } = slowTransport(100, 5_000);
+    const browser = new AbortController();
+    const cancelled = GET(new Request(request(), { signal: browser.signal }));
+    const waiting = GET(request());
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(attempts).toEqual(["locate", "locate", "route"]);
+    browser.abort();
+    expect((await cancelled).status).toBe(499);
+    expect(signals[2].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await waiting).status).toBe(200);
+    expect(attempts).toHaveLength(3);
+  });
+
+  it("frees a locate slot as soon as its browser disconnects", async () => {
+    const { attempts } = slowTransport(10_700);
+    const browser = new AbortController();
+    const first = GET(new Request(request(), { signal: browser.signal }));
+    const others = [1, 2].map((n) => GET(request(`lon=-1.${n}&lat=52.5&direction=upstream`)));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(attempts).toHaveLength(2);
+    browser.abort();
+    expect((await first).status).toBe(499);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect((await Promise.all(others)).map(({ status }) => status)).toEqual([200, 200]);
+  });
+
   it("leaves shared read slots free while locates are slow", async () => {
     const { attempts } = slowTransport(10_700);
     const responses = [1, 2, 3].map((n) => GET(request(`lon=-1.${n}&lat=52.5&direction=upstream`)));
