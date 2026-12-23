@@ -33,6 +33,7 @@ export function MeasurementList({
                   {/* The link covers the row behind the separate comparison action. */}
                   <Link
                     href={measurementPath(measurement.measurementId)}
+                    prefetch={false}
                     className="font-medium text-accent underline-offset-4 after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
                   >
                     <span className="sr-only">{group.name}</span>{" "}
