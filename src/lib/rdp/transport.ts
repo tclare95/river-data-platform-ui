@@ -7,6 +7,8 @@ export type RdpRequest = {
   query: Readonly<Record<string, string>>;
   /** Whole-call budget including credentials and the single retry. */
   timeoutMs: number;
+  /** Budget for deciding on the retry when it is shorter than `timeoutMs`, so a longer wait adds no retries. */
+  retryWithinMs?: number;
   maxResponseBytes?: number;
   signal?: AbortSignal;
 };
@@ -88,6 +90,7 @@ export async function withDeadlineAndRetry(
     random?: () => number;
     now?: () => number;
     maxResponseBytes?: number;
+    retryWithinMs?: number;
     signal?: AbortSignal;
   } = {},
 ): Promise<unknown> {
@@ -99,7 +102,7 @@ export async function withDeadlineAndRetry(
   const signal = options.signal
     ? AbortSignal.any([options.signal, controller.signal])
     : controller.signal;
-  const deadline = now() + timeoutMs;
+  const retryDeadline = now() + Math.min(timeoutMs, options.retryWithinMs ?? timeoutMs);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     for (let attemptNumber = 0; ; attemptNumber++) {
@@ -140,7 +143,7 @@ export async function withDeadlineAndRetry(
       if (
         attemptNumber >= 1 ||
         !isRetryable(failure) ||
-        deadline - now() - backoff < retry.minRetryBudgetMs
+        retryDeadline - now() - backoff < retry.minRetryBudgetMs
       ) {
         throw failure;
       }

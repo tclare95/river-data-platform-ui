@@ -3606,4 +3606,82 @@ describe("measurement explorer", () => {
       expect(other).toEqual([]);
     });
   });
+
+  describe("slow river traces", () => {
+    async function startTrace(fetchTrace: typeof fetch) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      vi.stubGlobal("fetch", fetchTrace);
+      render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+      await armTrace();
+      mapClick(screen.getByRole("region", { name: "River map" }));
+      expect(screen.getByText("Tracing river…")).toBeVisible();
+    }
+    const slowMessage = /^Still tracing/;
+
+    it("explains a long wait and then shows the trace", async () => {
+      let finish!: (response: Response) => void;
+      const fetchTrace = vi
+        .fn<typeof fetch>()
+        .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+        .mockResolvedValue(catchmentResults());
+      await startTrace(fetchTrace);
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(screen.getByText(slowMessage)).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      expect(fetchTrace).toHaveBeenCalledTimes(1);
+      await act(async () => finish(catchmentTrace()));
+      expect(await screen.findByText(/upstream route incomplete/)).toBeVisible();
+      expect(screen.queryByText(slowMessage)).not.toBeInTheDocument();
+    });
+
+    it("offers Retry after a request that never answers and does not repeat it", async () => {
+      const fetchTrace = vi
+        .fn<typeof fetch>()
+        .mockImplementation(
+          (_, init) =>
+            new Promise((_, reject) =>
+              init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))),
+            ),
+        );
+      await startTrace(fetchTrace);
+      await act(() => vi.advanceTimersByTimeAsync(35_000));
+      expect(await screen.findByText("River trace unavailable")).toBeVisible();
+      expect(fetchTrace).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(fetchTrace).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Tracing river…")).toBeVisible();
+    });
+
+    it("cancels during a long wait", async () => {
+      const fetchTrace = vi.fn<typeof fetch>().mockReturnValue(new Promise(() => undefined));
+      await startTrace(fetchTrace);
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel trace" }));
+      expect(fetchTrace.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      expect(screen.queryByText(slowMessage)).not.toBeInTheDocument();
+    });
+  });
+
+  it("stops waiting for a shared provider station whose lookup stalls", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const link =
+      "/?inventory=environment-agency:E1&inventoryLon=-1.2&inventoryLat=52.8&lon=-1.2&lat=52.8";
+    window.history.replaceState(null, "", link);
+    mapMock.bounds = [-1.5, 52.5, -1, 53];
+    const read = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(inventoryResponse([]))
+      .mockImplementation(
+        (_, init) =>
+          new Promise((_, reject) =>
+            init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      );
+    vi.stubGlobal("fetch", read);
+    render(<MeasurementExplorer items={items} />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+    expect(screen.getByText("Finding selected station…")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await screen.findByText("Station unavailable")).toBeVisible();
+  });
 });

@@ -128,7 +128,7 @@ export function createLiveTransport(
 ): RdpTransport {
   const { credentials, deps } = roleSession(config, overrides);
   const base = new URL(config.apiUrl);
-  return async ({ path, query, timeoutMs, maxResponseBytes, signal }) => {
+  return async ({ path, query, timeoutMs, retryWithinMs, maxResponseBytes, signal }) => {
     if (
       !OBSERVATION_PATH.test(path) &&
       path !== RIVER_LOCATE_PATH &&
@@ -168,7 +168,14 @@ export function createLiveTransport(
           signal,
         });
       },
-      { now: deps.now, random: deps.random, sleep: deps.sleep, maxResponseBytes, signal },
+      {
+        now: deps.now,
+        random: deps.random,
+        sleep: deps.sleep,
+        maxResponseBytes,
+        retryWithinMs,
+        signal,
+      },
     );
   };
 }

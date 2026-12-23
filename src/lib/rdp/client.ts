@@ -57,7 +57,7 @@ export const CACHE_TTL_MS = Object.freeze({
   health: 60_000,
   history: 60_000,
 });
-const TIMEOUT_MS = Object.freeze({ short: 8_000, history: 20_000 });
+const TIMEOUT_MS = Object.freeze({ short: 8_000, locate: 18_000, history: 20_000 });
 
 export type HistoryQuery = {
   /** Inclusive; full ISO timestamp with `Z` or numeric offset. */
@@ -79,7 +79,7 @@ export type RdpClient = {
   getAggregate(id: string, resolution: Resolution): Promise<AggregateHistory>;
   getHistory(id: string, query: HistoryQuery): Promise<HistoryPage>;
   discoverArea(bbox: string, signal?: AbortSignal): Promise<InventoryArea>;
-  locateRiver(lon: string, lat: string): Promise<RiverLocation>;
+  locateRiver(lon: string, lat: string, signal?: AbortSignal): Promise<RiverLocation>;
   getUpstreamMeasurements(
     query: UpstreamMeasurementQuery,
     signal?: AbortSignal,
@@ -252,6 +252,15 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     burst: 1,
     now,
   });
+  // A cold locate takes over 10 s. Two at once leave shared slots free for short reads.
+  const limitLocates = createLimiter({
+    maxConcurrent: 2,
+    maxQueued: 8,
+    maxWaitMs: 12_000,
+    ratePerSecond: Number.POSITIVE_INFINITY,
+    burst: 1,
+    now,
+  });
   const log =
     options.log ??
     ((event) => {
@@ -328,7 +337,11 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     }
   }
 
-  async function locateRiver(lon: string, lat: string): Promise<RiverLocation> {
+  async function locateRiver(
+    lon: string,
+    lat: string,
+    signal?: AbortSignal,
+  ): Promise<RiverLocation> {
     if (!isRiverCoordinate(lon, 180) || !isRiverCoordinate(lat, 90))
       throw new RdpError("INVALID_QUERY");
     return call(
@@ -336,10 +349,14 @@ export function createRdpClient(options: ClientOptions): RdpClient {
       {
         path: RIVER_LOCATE_PATH,
         query: { lon, lat },
-        timeoutMs: TIMEOUT_MS.short,
+        timeoutMs: TIMEOUT_MS.locate,
+        // The longer wait is for a cold start, not for a later retry.
+        retryWithinMs: TIMEOUT_MS.short,
         maxResponseBytes: 128 * 1024,
+        signal,
       },
       parseRiverLocation,
+      limitLocates,
     );
   }
 

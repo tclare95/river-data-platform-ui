@@ -80,7 +80,9 @@ trace available. The polygon feature ID must match the trace metadata. The publi
 with the approved polygon and excludes other source feature properties, sample identifiers and upstream links. See the [publisher catchment report](https://openrivers.net/download/ORN%20Catchment%20Generation%20Document%20%28version%202%29.pdf).
 
 Tracer shares the observation adapter's limiter, OIDC exchange and signed transport. Locate is capped at 128 KiB
-and 8 seconds. Release-scoped traces have a 15-second budget and the signed transport's body cap. The private
+and 18 seconds, because its first call on a new instance takes over 10 seconds. It retries only within the
+first 8 seconds, and at most two run at once so short reads keep free slots. Release-scoped traces have a
+15-second budget and the signed transport's body cap. One 25-second deadline covers both. The private
 in-process cache holds up to eight validated release/sample/direction/geometry results for one hour, with failed
 reads evicted. Coordinate queries and public responses are uncached. The public JSON cap is 4 MiB. Include the
 tracer path in the Vercel Firewall rate-limit rule before enabling live traffic.
