@@ -3149,6 +3149,7 @@ describe("measurement explorer", () => {
       await traverse("forward");
       await waitFor(() => expect(params()).toEqual(saving));
       expect(await screen.findByText(/River matched/)).toBeInTheDocument();
+      openPanel("Layers");
       expect(screen.getByRole("combobox", { name: "Rainfall accumulation" })).toHaveValue("72h");
     });
 

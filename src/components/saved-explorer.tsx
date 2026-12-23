@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Button } from "@/components/button";
 import {
   deviceStore,
@@ -30,6 +30,11 @@ const inputClass =
 export function FavouriteButton({ name, query }: { name: string; query: string }) {
   const saved = useSaved();
   const [message, setMessage] = useState("");
+  const status = useRef<HTMLSpanElement>(null);
+  // The station sheet scrolls on small screens and can hide the line below the button.
+  useEffect(() => {
+    if (message) status.current?.scrollIntoView?.({ block: "nearest" });
+  }, [message]);
   if (saved.status !== "ready") return null;
   const favourite = saved.favourites.some((item) => sameFavourite(item.query, query));
   return (
@@ -45,7 +50,9 @@ export function FavouriteButton({ name, query }: { name: string; query: string }
       >
         {favourite ? "Remove favourite" : "Add favourite"}
       </Button>
-      <span role="status">{message}</span>
+      <span ref={status} role="status" className="block">
+        {message}
+      </span>
     </>
   );
 }
@@ -117,9 +124,7 @@ export function SavedPanel({
               Save view
             </Button>
           </form>
-          <p role="status">
-            {message}
-          </p>
+          <p role="status">{message}</p>
           {saved.skipped > 0 ? <p>Some saved items couldn’t be read.</p> : null}
           <section aria-label="Views">
             <h2 className="font-semibold">Views</h2>
