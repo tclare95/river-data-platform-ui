@@ -12,6 +12,7 @@ import type { StationFilters } from "@/lib/station-markers";
 
 const MIN_ZOOM = 11;
 const MAX_LABELS = 4;
+const SETTLE_MS = 400;
 const CACHE_MS = 60_000;
 const RETRY_MS = 15_000;
 const MAX_CACHE_ENTRIES = 128;
@@ -37,7 +38,7 @@ export function conditionsMeasurement(
 
 function conditionsLabel(measurement: PublicMeasurement, data: SummaryResponse | null) {
   const latest = data?.latest;
-  if (latest?.status === "no_observations") return "No readings yet";
+  if (latest?.status === "no_observations") return "No latest reading";
   if (
     latest?.kind !== "instantaneous" ||
     latest.status !== "available" ||
@@ -111,6 +112,7 @@ export function useConditionsMap(
   gaugesSettled: boolean,
 ) {
   const cache = useRef(new Map<string, CacheEntry>());
+  const waitingSince = useRef<number>(undefined);
   // Inventory refreshes can recreate an otherwise identical set of candidates. Wait for the area
   // inventory, because a changed set cancels reads that have already reached the server.
   const gaugeKey = useMemo(
@@ -135,7 +137,10 @@ export function useConditionsMap(
   }>();
 
   useEffect(() => {
-    if (!map || !enabled) return;
+    if (!map || !enabled) {
+      waitingSince.current = undefined;
+      return;
+    }
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout>;
     const cancel = () => {
@@ -144,6 +149,7 @@ export function useConditionsMap(
     };
     const moving = () => {
       cancel();
+      waitingSince.current = undefined;
       setView(undefined);
     };
     const settled = () => {
@@ -193,7 +199,15 @@ export function useConditionsMap(
         if (!request.signal.aborted && visible.length) timer = setTimeout(read, CACHE_MS);
       };
       setView({ gaugeKey, zoomedOut: false, labels: new Map() });
-      if (gaugeKey) timer = setTimeout(read, 400);
+      if (!gaugesSettled) {
+        waitingSince.current = performance.now();
+        return;
+      }
+      // Time spent waiting for the inventory already counts towards the pause after a move.
+      const waited =
+        waitingSince.current === undefined ? 0 : performance.now() - waitingSince.current;
+      waitingSince.current = undefined;
+      if (gaugeKey) timer = setTimeout(read, Math.max(0, SETTLE_MS - waited));
     };
 
     map.on("movestart", moving);
@@ -205,7 +219,7 @@ export function useConditionsMap(
       map.off("movestart", moving);
       map.off("moveend", settled);
     };
-  }, [map, enabled, gaugeKey]);
+  }, [map, enabled, gaugeKey, gaugesSettled]);
 
   return enabled && map && view?.gaugeKey === gaugeKey ? view : undefined;
 }

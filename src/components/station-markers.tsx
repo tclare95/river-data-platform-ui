@@ -31,7 +31,7 @@ const markerClasses = (type: StationMarker["type"], availability: StationMarker[
   `grid shrink-0 place-items-center rounded-full border-2 ${colors[type]} ${borders[availability]}`;
 
 export const markerButtonClasses =
-  "grid size-11 cursor-pointer place-items-center rounded-full focus-visible:bg-accent-soft";
+  "grid size-11 cursor-pointer place-items-center rounded-full focus-visible:z-3! focus-visible:bg-accent-soft";
 
 export function stationMarkerButton(
   name: string,
@@ -44,7 +44,6 @@ export function stationMarkerButton(
   button.type = "button";
   button.className = markerButtonClasses;
   button.setAttribute("aria-pressed", String(selected));
-  if (selected) button.style.zIndex = "2";
   const types =
     type === "multiple"
       ? `Multiple types (${parameters.map((parameter) => (parameter === "level" || parameter === "flow" || parameter === "rainfall" ? measurementTypes[parameter] : parameter)).join(", ")})`
@@ -85,7 +84,7 @@ export function setStationMarkerLabel(button: HTMLButtonElement, label: string |
     button.setAttribute("aria-label", title);
   }
   // Keep neighbouring markers from covering the reading.
-  button.classList.toggle("z-1", Boolean(label));
+  button.style.zIndex = button.getAttribute("aria-pressed") === "true" ? "2" : label ? "1" : "";
   if (!label) {
     annotation?.remove();
     return;
@@ -97,8 +96,9 @@ export function setStationMarkerLabel(button: HTMLButtonElement, label: string |
   const span = document.createElement("span");
   span.dataset.markerLabel = "";
   // Above the marker, so the mobile station sheet does not cover a centred gauge's reading.
+  // Taps pass through to any neighbouring marker underneath.
   span.className =
-    "absolute bottom-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink shadow-sm";
+    "pointer-events-none absolute bottom-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink shadow-sm";
   span.textContent = label;
   span.setAttribute("aria-hidden", "true");
   button.append(span);

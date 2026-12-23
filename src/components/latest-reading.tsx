@@ -96,7 +96,7 @@ export function LatestLine({
   if (view.state === "unavailable")
     return <span className="text-ink-muted">Latest reading unavailable</span>;
   if (view.state === "no_observations")
-    return <span className="text-ink-muted">No readings yet</span>;
+    return <span className="text-ink-muted">No latest reading</span>;
   return (
     <span>
       {view.value ? (
