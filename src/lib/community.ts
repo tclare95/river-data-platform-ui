@@ -68,8 +68,11 @@ export async function community(
           body: JSON.stringify({ action, key }),
         });
     const data = (await readBoundedJson(response, 256 * 1024)) as Account & { error: string };
-    if (!response.ok)
+    if (!response.ok) {
+      if (action === "follow" && data.error === "ineligible")
+        return { error: "This measurement is no longer published." };
       return { error: Object.hasOwn(errors, data.error) ? errors[data.error] : unavailable };
+    }
     if (
       !Array.isArray(data.following) ||
       !Array.isArray(data.requests) ||

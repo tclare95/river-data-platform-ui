@@ -21,7 +21,14 @@ const NOW = Date.parse("2026-11-19T12:07:00Z");
 type Body = { data: Array<Record<string, unknown>>; meta: Record<string, unknown> };
 
 function useClient(transport: RdpTransport) {
-  const client = createRdpClient({ mode: "fixture", transport, log: () => undefined });
+  const client = createRdpClient({
+    mode: "fixture",
+    transport,
+    now: () => NOW,
+    // The frozen clock never refills a token bucket.
+    ratePerSecond: Number.POSITIVE_INFINITY,
+    log: () => undefined,
+  });
   getClient = () => client;
 }
 
@@ -170,6 +177,35 @@ describe("measurement history on the detail page", () => {
     },
   );
 
+  it("marks a sparse period, counts it and gives reviewed gaps in UTC", async () => {
+    useClient(
+      withHistory(
+        edited((body) => {
+          Object.assign(body.data[7], { reported: 3, eligible: 3 });
+          body.meta.coverage = {
+            status: "partial",
+            // Midnight UTC is 01:00 in UK summer time.
+            gaps: [
+              {
+                from: "2026-06-01T00:00:00.0000000Z",
+                to: "2026-06-02T00:00:00.0000000Z",
+                reason: "source_outage",
+              },
+            ],
+          };
+        }),
+      ),
+    );
+    const region = await renderDetail("ea-shardlow-level", "month");
+    const chart = await within(region).findByRole("img");
+    expect(within(region).getByText("1 of 36 periods incomplete")).toBeInTheDocument();
+    expect(chart.querySelectorAll("[data-incomplete]")).toHaveLength(1);
+    expect(chart.querySelectorAll("title")[7]).toHaveTextContent(/ · 3 of 2,\d{3} readings$/);
+    expect(within(region).getByText(/^Source outage/)).toHaveTextContent(
+      "1 Jun 2026, 00:00 – 2 Jun 2026, 00:00 UTC",
+    );
+  });
+
   it("shows no readings only when RDP answered and stored nothing", async () => {
     const region = within(await renderDetail("ea-kegworth-level", "month"));
     expect(await region.findByText("No readings in this range")).toBeInTheDocument();
@@ -258,7 +294,9 @@ describe("measurement history on the detail page", () => {
       }),
     );
     const history = await renderDetail("ea-shardlow-level");
-    expect(await within(history).findByText("Too many readings for 7 days")).toBeVisible();
+    expect(
+      await within(history).findByText("Too many readings for 7 days", { ignore: "[role=status]" }),
+    ).toBeVisible();
     expect(within(history).queryByRole("img")).toBeNull();
   });
 
@@ -483,5 +521,49 @@ describe("measurement history on the detail page", () => {
     const history = await renderDetail("ea-stone-rainfall", query);
     expect(within(history).getByRole("alert")).toHaveTextContent("Choose a period");
     expect(reads).toBe(0);
+  });
+
+  it("dates verified and unreviewed history beside incomplete months", async () => {
+    const history = await renderDetail("ea-shardlow-flow", "month");
+    // 19 months before collection, an unexplained September and February's outage.
+    expect(await within(history).findByText("21 of 36 periods incomplete")).toBeVisible();
+    expect(history).toHaveTextContent("Coverage partly verified");
+    const states = within(history)
+      .getAllByRole("listitem")
+      .flatMap(({ textContent }) => textContent!.match(/^(.+): .+ UTC$/)?.[1] ?? []);
+    expect(states).toEqual([
+      "Not collected",
+      "Unverified",
+      "Verified",
+      "Source outage",
+      "Verified",
+      "Unverified",
+    ]);
+  });
+
+  it("opens an empty week as a fixed period", async () => {
+    const history = await renderDetail("ea-shardlow-flow", "week");
+    const link = await within(history).findByRole("link", {
+      name: "2025-09-08, show readings",
+      hidden: true,
+    });
+    expect(params(link)).toEqual({
+      range: "7d",
+      from: "2025-09-08T00:00:00.000Z",
+      to: "2025-09-15T00:00:00.000Z",
+    });
+  });
+
+  it("says a rain gauge has no readings when nothing is stored", async () => {
+    useClient(
+      withHistory(
+        edited((body) => {
+          for (const row of body.data)
+            Object.assign(row, { reported: 0, eligible: 0, totalMm: null });
+        }),
+      ),
+    );
+    const history = await renderDetail("ea-stone-rainfall", "month");
+    expect(await within(history).findByText("No readings in this range")).toBeVisible();
   });
 });

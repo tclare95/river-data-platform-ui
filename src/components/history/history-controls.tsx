@@ -31,7 +31,7 @@ const MAX_OPEN_SPANS = 6;
 export function CoverageNote({ coverage, window }: { coverage: Coverage; window: HistoryWindow }) {
   const spans = coverageSpans(coverage, window);
   const verified = spans.some(({ state }) => state === "verified");
-  const dated = spans.some(({ state }) => state !== "verified" && state !== "unknown") || verified;
+  const dated = spans.some(({ state }) => state !== "unknown");
   const list = (
     <ul className="mt-1 list-disc pl-5">
       {spans.map((span) => (

@@ -242,6 +242,16 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     burst: 6,
     now,
   });
+  const summaryCache = createTtlCache(now, 32);
+  // A cold summary can take most of its 20 s budget. Two at once leave shared slots free for short reads.
+  const limitSummaries = createLimiter({
+    maxConcurrent: 2,
+    maxQueued: 8,
+    maxWaitMs: 8_000,
+    ratePerSecond: Number.POSITIVE_INFINITY,
+    burst: 1,
+    now,
+  });
   const log =
     options.log ??
     ((event) => {
@@ -253,9 +263,12 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     route: string,
     request: RdpRequest,
     parse: (body: unknown) => T,
+    /** Taken before a shared slot, so callers waiting here never hold one. */
+    outer?: typeof limit,
   ): Promise<T> {
     try {
-      const body = await limit(() => options.transport(request), request.signal);
+      const send = () => limit(() => options.transport(request), request.signal);
+      const body = await (outer ? outer(send, request.signal) : send());
       if (request.signal?.aborted) throw new RdpError("TIMEOUT");
       return parse(body);
     } catch (error) {
@@ -455,15 +468,19 @@ export function createRdpClient(options: ClientOptions): RdpClient {
       from: new Date(bounds[0]).toISOString(),
       to: new Date(bounds[bounds.length - 1]).toISOString(),
     };
-    return call(
-      "/v1/measurements/{id}/observations",
-      {
-        path: `/v1/measurements/${id}/observations`,
-        query,
-        timeoutMs: TIMEOUT_MS.history,
-        maxResponseBytes: 512 * 1024,
-      },
-      (body) => parseAggregate(body, measure, resolution, bounds),
+    const key = `${id}:${resolution}:${query.from}:${query.to}`;
+    return summaryCache(key, CACHE_TTL_MS.history, () =>
+      call(
+        "/v1/measurements/{id}/observations",
+        {
+          path: `/v1/measurements/${id}/observations`,
+          query,
+          timeoutMs: TIMEOUT_MS.history,
+          maxResponseBytes: 512 * 1024,
+        },
+        (body) => parseAggregate(body, measure, resolution, bounds),
+        limitSummaries,
+      ),
     );
   }
 

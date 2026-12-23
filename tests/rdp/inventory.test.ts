@@ -18,6 +18,7 @@ const station = (key: string) => ({
   key: `environment-agency:${key}`,
   providerId: "environment-agency",
   label: key,
+  stationReference: `ref-${key}`,
   relationship: "within_bounding_box",
   location: {
     status: "verified",
@@ -73,6 +74,7 @@ describe("provider inventory area", () => {
       stations: [
         {
           name: "first",
+          stationReference: "ref-first",
           watercourse: "Trent",
           measures: [
             { measurementId: "ea-colwick-level", status: "published" },

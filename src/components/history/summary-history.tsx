@@ -1,8 +1,11 @@
 import { use } from "react";
+import Link from "next/link";
 import { Announce } from "@/components/history/announce";
 import { CoverageNote } from "@/components/history/history-controls";
 import { EmptyState, ErrorState } from "@/components/states";
+import { DEFAULT_RANGE, historyHref } from "@/lib/history/range";
 import { measurementPath } from "@/lib/labels";
+import { epochMs } from "@/lib/rdp/contract";
 import { RdpError } from "@/lib/rdp/errors";
 import { getRdpClient } from "@/lib/rdp/server";
 import { periods, type Resolution, type AggregateHistory } from "@/lib/rdp/aggregates";
@@ -74,6 +77,13 @@ export function SummaryHistory({
   const y = (v: number) =>
     high === low ? (rain ? 156 : 80) : 156 - (150 * (v - low)) / (high - low);
   const width = 800 / buckets.length;
+  // Hourly periods are already in the 7 day view, and a month can exceed the longest raw window.
+  const opens = resolution === "day" || resolution === "week";
+  // Eligible equals reported except for rainfall amounts excluded by quality.
+  const incomplete = (b: AggregateHistory["buckets"][number]) => b.eligible < b.expected;
+  const missing = buckets.filter(incomplete).length;
+  const count = (b: AggregateHistory["buckets"][number]) =>
+    `${b.eligible.toLocaleString("en-GB")} of ${b.expected.toLocaleString("en-GB")} ${rain ? "usable readings" : "readings"}`;
   const label = (s: string) =>
     resolution === "hour" ? s.slice(0, 16).replace("T", " ") : s.slice(0, 10);
   return (
@@ -103,11 +113,19 @@ export function SummaryHistory({
           <svg
             role="img"
             aria-label={rain ? "Rainfall totals" : "Observed range and mean"}
-            viewBox="0 0 800 162"
+            viewBox="0 0 800 174"
             className="w-full text-accent"
           >
             {buckets.map((b, i) => {
               const x = (i + 0.5) * width;
+              const mark = incomplete(b) ? (
+                <path
+                  data-incomplete
+                  className="text-ink"
+                  fill="currentColor"
+                  d={`M${x - Math.min(5, width * 0.4)} 172h${Math.min(10, width * 0.8)}L${x} 163Z`}
+                />
+              ) : null;
               if (b.total !== null)
                 return (
                   <rect
@@ -119,16 +137,23 @@ export function SummaryHistory({
                     height={Math.max(1, 156 - y(b.total))}
                   >
                     {/* One string: React renders an empty title for several children. */}
-                    <title>{`${label(b.from)} · ${format(b.total)} mm`}</title>
+                    <title>{`${label(b.from)} · ${format(b.total)} mm · ${count(b)}`}</title>
                   </rect>
                 );
-              if (b.mean === null || b.minimum === null || b.maximum === null) return null;
+              if (b.mean === null || b.minimum === null || b.maximum === null)
+                return mark ? (
+                  <g key={i}>
+                    <title>{`${label(b.from)} · ${rain ? "no total" : "no readings"} · ${count(b)}`}</title>
+                    {mark}
+                  </g>
+                ) : null;
               return (
                 <g key={i}>
-                  <title>{`${label(b.from)} · ${format(b.minimum)} – ${format(b.maximum)}, mean ${format(b.mean)}`}</title>
+                  <title>{`${label(b.from)} · ${format(b.minimum)} – ${format(b.maximum)}, mean ${format(b.mean)} · ${count(b)}`}</title>
                   <path
                     stroke="currentColor"
                     strokeOpacity=".4"
+                    strokeDasharray={mark ? "5 4" : undefined}
                     strokeWidth={width * 0.68}
                     d={`M${x} ${y(b.minimum)}V${y(b.maximum)}`}
                   />
@@ -137,6 +162,7 @@ export function SummaryHistory({
                     strokeWidth="2"
                     d={`M${x - width * 0.4} ${y(b.mean)}h${width * 0.8}`}
                   />
+                  {mark}
                 </g>
               );
             })}
@@ -147,8 +173,20 @@ export function SummaryHistory({
           </div>
         </figure>
       ) : (
-        <EmptyState title={rain ? "No complete rainfall periods" : "No readings in this range"} />
+        <EmptyState
+          title={
+            rain && buckets.some(({ reported }) => reported > 0)
+              ? "No complete rainfall periods"
+              : "No readings in this range"
+          }
+        />
       )}
+      {missing > 0 ? (
+        <p>
+          <span aria-hidden="true">▲ </span>
+          <span>{`${missing} of ${buckets.length} periods incomplete`}</span>
+        </p>
+      ) : null}
       <CoverageNote
         coverage={coverage}
         window={{ from: buckets[0].from, to: buckets[buckets.length - 1].to }}
@@ -180,7 +218,27 @@ export function SummaryHistory({
             <tbody>
               {buckets.map((b) => (
                 <tr key={b.from} className="border-t border-line">
-                  <th className="py-2 text-left font-normal whitespace-nowrap">{label(b.from)}</th>
+                  <th className="py-2 text-left font-normal whitespace-nowrap">
+                    {opens ? (
+                      <Link
+                        className="link"
+                        prefetch={false}
+                        scroll={false}
+                        aria-label={`${label(b.from)}, show readings`}
+                        href={historyHref(measurement.measurementId, {
+                          range: DEFAULT_RANGE,
+                          window: {
+                            from: new Date(epochMs(b.from)).toISOString(),
+                            to: new Date(epochMs(b.to)).toISOString(),
+                          },
+                        })}
+                      >
+                        {label(b.from)}
+                      </Link>
+                    ) : (
+                      label(b.from)
+                    )}
+                  </th>
                   {rain ? (
                     <>
                       <td>{format(b.total)}</td>
