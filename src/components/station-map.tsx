@@ -849,6 +849,7 @@ export function StationMap({
     unavailable ? undefined : map,
     showConditions,
     conditionsGauges,
+    inventorySettled,
   );
   useEffect(() => {
     if (!map || unavailable) return;
