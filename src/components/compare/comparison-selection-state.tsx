@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ComponentProps } from "react";
 import { compareParams, readCompareQuery, type ComparisonPresentation } from "@/lib/compare";
-import type { ComparisonPeriod } from "@/lib/history/range";
+import { periodRel, type ComparisonPeriod } from "@/lib/history/range";
 
 type Selection = {
   ids: string[];
@@ -31,7 +31,9 @@ export function ComparisonSelectionLink({
 }: Omit<ComponentProps<typeof Link>, "href"> & Selection & { path?: string }) {
   const params = useSelectionParams({ ids, period, presentation });
   const search = path === "/" && ids.length === 0 ? "" : params.toString();
-  return <Link href={search ? `${path}?${search}` : path} {...props} />;
+  return (
+    <Link href={search ? `${path}?${search}` : path} rel={periodRel(period.window)} {...props} />
+  );
 }
 
 export function ComparisonSelectionFields(selection: Selection) {

@@ -43,7 +43,8 @@ export default function AboutPage() {
           </p>
           <p>
             Partial coverage means known gaps. Unverified coverage means there may be gaps even when
-            the chart looks continuous. Missing readings leave gaps and never count as zero.
+            the chart looks continuous. Verified dates come from a review of the record, not from
+            the number of readings. Missing readings leave gaps and never count as zero.
           </p>
         </section>
         <section>

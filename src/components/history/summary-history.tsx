@@ -1,8 +1,11 @@
 import { use } from "react";
+import Link from "next/link";
 import { Announce } from "@/components/history/announce";
 import { CoverageNote } from "@/components/history/history-controls";
 import { EmptyState, ErrorState } from "@/components/states";
+import { DEFAULT_RANGE, historyHref } from "@/lib/history/range";
 import { measurementPath } from "@/lib/labels";
+import { epochMs } from "@/lib/rdp/contract";
 import { RdpError } from "@/lib/rdp/errors";
 import { getRdpClient } from "@/lib/rdp/server";
 import { periods, type Resolution, type AggregateHistory } from "@/lib/rdp/aggregates";
@@ -74,6 +77,8 @@ export function SummaryHistory({
   const y = (v: number) =>
     high === low ? (rain ? 156 : 80) : 156 - (150 * (v - low)) / (high - low);
   const width = 800 / buckets.length;
+  // Hourly periods are already in the 7 day view, and a month can exceed the longest raw window.
+  const opens = resolution === "day" || resolution === "week";
   // Eligible equals reported except for rainfall amounts excluded by quality.
   const incomplete = (b: AggregateHistory["buckets"][number]) => b.eligible < b.expected;
   const missing = buckets.filter(incomplete).length;
@@ -168,7 +173,13 @@ export function SummaryHistory({
           </div>
         </figure>
       ) : (
-        <EmptyState title={rain ? "No complete rainfall periods" : "No readings in this range"} />
+        <EmptyState
+          title={
+            rain && buckets.some(({ reported }) => reported > 0)
+              ? "No complete rainfall periods"
+              : "No readings in this range"
+          }
+        />
       )}
       {missing > 0 ? (
         <p>
@@ -176,7 +187,10 @@ export function SummaryHistory({
           <span>{`${missing} of ${buckets.length} periods incomplete`}</span>
         </p>
       ) : null}
-      <CoverageNote coverage={coverage} utc />
+      <CoverageNote
+        coverage={coverage}
+        window={{ from: buckets[0].from, to: buckets[buckets.length - 1].to }}
+      />
       <p className="text-ink-muted">Retrieved {retrievedAt.slice(0, 16).replace("T", " ")} UTC</p>
       <details>
         <summary className="cursor-pointer text-accent">Period details ({buckets.length})</summary>
@@ -204,7 +218,28 @@ export function SummaryHistory({
             <tbody>
               {buckets.map((b) => (
                 <tr key={b.from} className="border-t border-line">
-                  <th className="py-2 text-left font-normal whitespace-nowrap">{label(b.from)}</th>
+                  <th className="py-2 text-left font-normal whitespace-nowrap">
+                    {opens ? (
+                      <Link
+                        className="link"
+                        prefetch={false}
+                        scroll={false}
+                        rel="nofollow"
+                        aria-label={`${label(b.from)}, show readings`}
+                        href={historyHref(measurement.measurementId, {
+                          range: DEFAULT_RANGE,
+                          window: {
+                            from: new Date(epochMs(b.from)).toISOString(),
+                            to: new Date(epochMs(b.to)).toISOString(),
+                          },
+                        })}
+                      >
+                        {label(b.from)}
+                      </Link>
+                    ) : (
+                      label(b.from)
+                    )}
+                  </th>
                   {rain ? (
                     <>
                       <td>{format(b.total)}</td>

@@ -576,7 +576,7 @@ describe("measurement explorer", () => {
     const selection = within(screen.getByRole("region", { name: "Stone inventory" }));
     expect(selection.getByText("Rainfall · 24 hours")).toBeVisible();
     expect(selection.getByText("2.5 mm")).toBeVisible();
-    expect(selection.getByText("Partial · 4/96 verified intervals")).toBeVisible();
+    expect(selection.getByText("Partial · 4/96 usable intervals")).toBeVisible();
     expect(selection.getByText("2026-11-27 12:00")).toHaveAttribute(
       "datetime",
       "2026-11-27T12:00:00.000Z",

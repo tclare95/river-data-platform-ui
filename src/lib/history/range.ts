@@ -1,3 +1,5 @@
+import { measurementPath } from "@/lib/labels";
+
 /**
  * History ranges offered on the detail page. Windows end at the latest whole UTC hour so every load within an hour
  * asks RDP the same question (one cached first page, few distinct upstream queries). `from` is inclusive and `to`
@@ -44,6 +46,31 @@ export function readComparisonPeriod(
   return { range: preset, window: valid ? { from: from as string, to: to as string } : null };
 }
 
+/**
+ * A detail page's period. Without dates, an unsupported range keeps falling back to the default; with dates, an
+ * invalid or incomplete pair is reported rather than replaced.
+ */
+export function readHistoryPeriod(range: unknown, from: unknown, to: unknown): ComparisonPeriod {
+  return from === undefined && to === undefined
+    ? { range: parseRange(range) }
+    : readComparisonPeriod(range, from, to);
+}
+
+/** Dated pages never run out, so crawlers are asked not to follow links to them. */
+export function periodRel(window: ComparisonPeriod["window"]) {
+  return window ? "nofollow" : undefined;
+}
+
+/** The same `range`, `from` and `to` parameters as `/compare`. */
+export function historyHref(measurementId: string, { range, window }: ComparisonPeriod) {
+  const params = new URLSearchParams({ range });
+  if (window) {
+    params.set("from", window.from);
+    params.set("to", window.to);
+  }
+  return `${measurementPath(measurementId)}?${params}`;
+}
+
 /** Date inputs select inclusive UTC calendar dates. An empty end date selects one day. */
 export function comparisonDateWindow(first: string, last: string, now: number) {
   const from = `${first}T00:00:00.000Z`;
@@ -52,12 +79,16 @@ export function comparisonDateWindow(first: string, last: string, now: number) {
   return readComparisonPeriod(undefined, from, new Date(end + DAY).toISOString(), now).window;
 }
 
+/** RDP accepts no history before 1950 (`HistoricalBackfillLimits.Earliest`). This does not mean readings start here. */
+const EARLIEST = Date.UTC(1950, 0);
+
 export function adjacentComparisonWindow(window: HistoryWindow, direction: -1 | 1, now: number) {
   const start = Date.parse(window.from);
   const end = Date.parse(window.to);
   const duration = end - start;
   const latest = Math.floor(now / HOUR) * HOUR;
   if (direction === 1 && end >= latest) return null;
+  if (direction === -1 && start - duration < EARLIEST) return null;
   const to = Math.min(end + duration * direction, latest);
   return (
     readComparisonPeriod(
@@ -79,7 +110,10 @@ const utcDateTime = new Intl.DateTimeFormat("en-GB", {
 });
 
 export function comparisonWindowLabel(window: HistoryWindow) {
-  return `${utcDateTime.formatRange(new Date(window.from), new Date(window.to))} UTC`;
+  // Not formatRange: Node and browsers space its dash differently, which fails hydration.
+  const [from, to] = [window.from, window.to].map((time) => utcDateTime.format(new Date(time)));
+  const sameDay = window.from.slice(0, 10) === window.to.slice(0, 10);
+  return `${from} – ${sameDay ? to.slice(-5) : to} UTC`;
 }
 
 /** A supported range from a search parameter; anything else (missing, repeated, unknown) is the default. */
