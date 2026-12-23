@@ -525,7 +525,7 @@ const gapReason = oneOf([
   "unknown",
 ] as const);
 
-function parseCoverage(value: unknown): Coverage {
+export function parseCoverage(value: unknown): Coverage {
   const coverage = object(value);
   return {
     status: oneOf(["complete", "partial", "unknown"] as const)(coverage.status),

@@ -26,6 +26,7 @@ import {
   supportsObservationSummary,
   type ObservationSummary,
 } from "@/lib/history/observation-summary";
+import { resolutionOf } from "@/lib/rdp/aggregates";
 import { parseRange } from "@/lib/history/range";
 import { loadMeasurementDetail } from "@/lib/measurement-detail";
 import { epochMs } from "@/lib/rdp/contract";
@@ -243,7 +244,9 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
 
   const { measurement, latest, checkedAt, health, related, mode } = detail;
   const type = parameterLabel(measurement.parameter);
-  const range = parseRange((await searchParams).range);
+  const selected = (await searchParams).range;
+  const range = parseRange(selected);
+  const resolution = resolutionOf(selected);
   const datum = datumSummary(measurement);
   const summary = [measurement.watercourseName, measurement.unit, datum]
     .filter(Boolean)
@@ -280,7 +283,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
       {rainfall ? null : latestSection}
 
       <div className="mt-10">
-        <MeasurementHistory measurement={measurement} range={range} />
+        <MeasurementHistory measurement={measurement} range={range} resolution={resolution} />
         <p className="mt-4">
           <Link
             href={compareHref(
