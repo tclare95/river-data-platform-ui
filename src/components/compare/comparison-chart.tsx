@@ -32,7 +32,12 @@ import { isRiverLevel, levelChangeUnit, levelTransform, type LevelView } from "@
 import { comparisonOffsetLabel, comparisonOffsetMs, shiftComparisonTime } from "@/lib/compare-time";
 import { formatPeriod } from "@/lib/format";
 import { RAINFALL_MODES, type RainfallMode } from "@/lib/history/rainfall-totals";
-import { historyHref, type ComparisonPeriod, type HistoryWindow } from "@/lib/history/range";
+import {
+  historyHref,
+  periodRel,
+  type ComparisonPeriod,
+  type HistoryWindow,
+} from "@/lib/history/range";
 import { buildSeries } from "@/lib/history/series";
 import { datumSummary, parameterLabel } from "@/lib/labels";
 import { epochMs, tickKey } from "@/lib/rdp/contract";
@@ -204,6 +209,7 @@ export function ComparisonChart({
                 <div>
                   <Link
                     href={historyHref(measurement.measurementId, period)}
+                    rel={periodRel(period.window)}
                     className="link font-medium"
                   >
                     {label}

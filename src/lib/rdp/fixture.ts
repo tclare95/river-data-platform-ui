@@ -147,6 +147,8 @@ export const FIXTURE_MEASURES: ReadonlyArray<FixtureMeasure> = [
     },
     providerMeasureId: "3014-rainfall-tipping_bucket_raingauge-t-15_min-mm",
     lagMinutes: 60,
+    // Nothing stored before 2022.
+    missing: (i) => i * QUARTER_HOUR < Date.UTC(2022, 0),
     sample: (i) => (i % 9 < 2 ? round(0.2 * ((i % 5) + 1), 1) : 0),
   },
 ];

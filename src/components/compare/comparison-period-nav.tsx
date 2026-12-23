@@ -10,6 +10,7 @@ import {
   comparisonWindowLabel,
   HISTORY_RANGES,
   INVALID_COMPARISON_PERIOD,
+  periodRel,
   rangeWindow,
   type ComparisonPeriod,
   type HistoryRange,
@@ -102,6 +103,7 @@ export function ComparisonPeriodNav({
     return hrefFor && period ? (
       <Link
         href={hrefFor(period)}
+        rel={periodRel(period.window)}
         prefetch={false}
         scroll={false}
         className={className}

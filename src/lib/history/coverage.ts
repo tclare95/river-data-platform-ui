@@ -5,10 +5,12 @@ export type CoverageSpan = HistoryWindow & { state: "verified" | CoverageGap["re
 
 /**
  * RDP's reviewed evidence for one window, in time order. RDP lists every unreviewed interval as an `unknown` gap, so
- * the time between listed gaps is verified. An `unknown` verdict that lists no gaps verifies nothing.
+ * the time between listed gaps is verified. A verdict its own gaps do not explain verifies nothing.
  */
 export function coverageSpans(coverage: Coverage, window: HistoryWindow): CoverageSpan[] {
-  if (coverage.status !== "complete" && coverage.gaps.length === 0) return [];
+  const explained =
+    coverage.status === "complete" ||
+    coverage.gaps.some(({ reason }) => coverage.status === "partial" || reason === "unknown");
   const end = epochMs(window.to);
   const spans: CoverageSpan[] = [];
   const add = (from: number, to: number, state: CoverageSpan["state"]) =>
@@ -19,10 +21,10 @@ export function coverageSpans(coverage: Coverage, window: HistoryWindow): Covera
     const from = Math.max(epochMs(gap.from), at);
     const to = Math.min(epochMs(gap.to), end);
     if (to <= from) continue;
-    if (from > at) add(at, from, "verified");
+    if (explained && from > at) add(at, from, "verified");
     add(from, to, gap.reason);
     at = to;
   }
-  if (at < end) add(at, end, "verified");
+  if (explained && at < end) add(at, end, "verified");
   return spans;
 }

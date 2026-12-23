@@ -224,6 +224,7 @@ export function SummaryHistory({
                         className="link"
                         prefetch={false}
                         scroll={false}
+                        rel="nofollow"
                         aria-label={`${label(b.from)}, show readings`}
                         href={historyHref(measurement.measurementId, {
                           range: DEFAULT_RANGE,

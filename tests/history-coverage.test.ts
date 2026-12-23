@@ -32,6 +32,13 @@ describe("coverageSpans", () => {
     expect(coverageSpans({ status, gaps: [] }, window)).toEqual([]);
   });
 
+  it("verifies nothing for unknown coverage whose gaps do not say what is unknown", () => {
+    const gap = { from: day(5), to: day(6), reason: "source_outage" } as const;
+    expect(coverageSpans({ status: "unknown", gaps: [gap] }, window)).toEqual([
+      { from: gap.from, to: gap.to, state: "source_outage" },
+    ]);
+  });
+
   it("verifies the whole window only when RDP says complete", () => {
     expect(coverageSpans({ status: "complete", gaps: [] }, window)).toEqual([
       { ...window, state: "verified" },

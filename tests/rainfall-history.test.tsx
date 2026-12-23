@@ -130,6 +130,6 @@ it("plots the complete Stone backfill across the midnight period-end boundary", 
     "cumulative",
   );
   const chart = screen.getByRole("img", { name: /total since chart start/i });
-  expect(within(chart).getByText(/17\.8 mm · 96\/96 verified intervals/)).toBeInTheDocument();
+  expect(within(chart).getByText(/17\.8 mm · 96\/96 usable intervals/)).toBeInTheDocument();
   expect(chart).not.toHaveTextContent("17.8000000");
 });

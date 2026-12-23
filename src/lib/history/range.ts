@@ -56,6 +56,11 @@ export function readHistoryPeriod(range: unknown, from: unknown, to: unknown): C
     : readComparisonPeriod(range, from, to);
 }
 
+/** Dated pages never run out, so crawlers are asked not to follow links to them. */
+export function periodRel(window: ComparisonPeriod["window"]) {
+  return window ? "nofollow" : undefined;
+}
+
 /** The same `range`, `from` and `to` parameters as `/compare`. */
 export function historyHref(measurementId: string, { range, window }: ComparisonPeriod) {
   const params = new URLSearchParams({ range });
@@ -74,12 +79,16 @@ export function comparisonDateWindow(first: string, last: string, now: number) {
   return readComparisonPeriod(undefined, from, new Date(end + DAY).toISOString(), now).window;
 }
 
+/** RDP accepts no history before 1950 (`HistoricalBackfillLimits.Earliest`). This does not mean readings start here. */
+const EARLIEST = Date.UTC(1950, 0);
+
 export function adjacentComparisonWindow(window: HistoryWindow, direction: -1 | 1, now: number) {
   const start = Date.parse(window.from);
   const end = Date.parse(window.to);
   const duration = end - start;
   const latest = Math.floor(now / HOUR) * HOUR;
   if (direction === 1 && end >= latest) return null;
+  if (direction === -1 && start - duration < EARLIEST) return null;
   const to = Math.min(end + duration * direction, latest);
   return (
     readComparisonPeriod(

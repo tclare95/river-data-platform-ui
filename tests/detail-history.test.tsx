@@ -432,7 +432,7 @@ describe("measurement history on the detail page", () => {
       "Previous 7 days",
     ]) {
       expect(within(history).getByText(label).parentElement).toHaveTextContent(
-        /\d+\/\d+ verified intervals/,
+        /\d+\/\d+ usable intervals/,
       );
     }
     await userEvent.click(within(history).getByText("Totals table"));
@@ -469,6 +469,8 @@ describe("measurement history on the detail page", () => {
       from: "2026-02-06T00:00:00.000Z",
       to: FEBRUARY.from,
     });
+    expect(nav.getByRole("link", { name: "Previous period" })).toHaveAttribute("rel", "nofollow");
+    expect(nav.getByRole("link", { name: "Return to latest" })).not.toHaveAttribute("rel");
     expect(params(nav.getByRole("link", { name: "Return to latest" }))).toEqual({ range: "30d" });
     expect(params(screen.getByRole("link", { name: "Compare" }))).toEqual({
       a: "ea-shardlow-flow",
@@ -565,5 +567,35 @@ describe("measurement history on the detail page", () => {
     );
     const history = await renderDetail("ea-stone-rainfall", "month");
     expect(await within(history).findByText("No readings in this range")).toBeVisible();
+  });
+
+  it("says an empty rain gauge has no readings, without totals", async () => {
+    useClient(
+      withHistory((body, { from }) => ({
+        ...body,
+        // A reading from the week before the period is only lookback.
+        data: body.data.filter(
+          ({ label }) => label === new Date(from).toISOString().replace("Z", "0000Z"),
+        ),
+      })),
+    );
+    const history = await renderDetail("ea-stone-rainfall", FEBRUARY);
+    expect(
+      await within(history).findByText(/^No readings for 9 Feb 2026/, { ignore: "[role=status]" }),
+    ).toBeVisible();
+    expect(history).toHaveTextContent("Coverage unverified");
+    expect(history).not.toHaveTextContent(/navailable|Previous 24 hours|Rainfall view/);
+    expect(within(history).queryByRole("alert")).toBeNull();
+  });
+
+  it("never calls a failed rainfall read empty", async () => {
+    useClient(
+      withHistory(() => {
+        throw new RdpError("STORAGE_UNAVAILABLE", 503);
+      }),
+    );
+    const history = await renderDetail("ea-stone-rainfall", FEBRUARY);
+    expect(await within(history).findByRole("alert")).toHaveTextContent("History unavailable");
+    expect(within(history).queryByText(/^No readings/)).toBeNull();
   });
 });

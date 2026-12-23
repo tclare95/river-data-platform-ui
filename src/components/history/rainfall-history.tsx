@@ -34,6 +34,7 @@ import {
   type RainfallResult as History,
 } from "@/lib/history/rainfall";
 import {
+  hasRainfallReadings,
   RAINFALL_MODES,
   rainfallSummaries,
   rainfallTotals,
@@ -367,6 +368,7 @@ export function RainfallHistory({
   fixed?: boolean;
 }) {
   const period = fixed ? span : `last ${span}`;
+  const none = fixed ? `No readings for ${span}` : `No readings in the last ${span}`;
   const [mode, setMode] = useState<RainfallMode>("daily");
   const summaries = useMemo(() => rainfallSummaries(history), [history]);
   const totals = useMemo(
@@ -380,6 +382,7 @@ export function RainfallHistory({
   const ineligible = intervals.filter((row) => row.totalMm === null).length;
   const counts = `${absent.toLocaleString("en-GB")} missing · ${ineligible.toLocaleString("en-GB")} excluded`;
 
+  if (!hasRainfallReadings(history)) return <EmptyState title={none} />;
   return (
     <>
       <div>
@@ -416,15 +419,7 @@ export function RainfallHistory({
           }
         />
       ) : (
-        <EmptyState
-          title={
-            mode !== "native"
-              ? "Rainfall totals unavailable"
-              : fixed
-                ? `No readings for ${span}`
-                : `No readings in the last ${span}`
-          }
-        />
+        <EmptyState title={mode === "native" ? none : "Rainfall totals unavailable"} />
       )}
       {mode !== "native" ? (
         <details>

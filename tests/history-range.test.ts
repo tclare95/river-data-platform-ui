@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RANGE, HISTORY_RANGES, parseRange, rangeWindow } from "@/lib/history/range";
+import {
+  adjacentComparisonWindow,
+  DEFAULT_RANGE,
+  HISTORY_RANGES,
+  parseRange,
+  rangeWindow,
+} from "@/lib/history/range";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -69,4 +75,13 @@ describe("rangeWindow", () => {
       to: "2026-11-19T12:00:00.000Z",
     });
   });
+});
+
+it("stops stepping back at the earliest date RDP accepts", () => {
+  const now = Date.parse("2026-11-19T12:07:00Z");
+  const window = { from: "1950-01-08T00:00:00.000Z", to: "1950-01-15T00:00:00.000Z" };
+  const first = adjacentComparisonWindow(window, -1, now);
+  expect(first).toEqual({ from: "1950-01-01T00:00:00.000Z", to: window.from });
+  expect(adjacentComparisonWindow(first!, -1, now)).toBeNull();
+  expect(adjacentComparisonWindow(first!, 1, now)).toEqual(window);
 });

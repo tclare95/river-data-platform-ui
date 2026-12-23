@@ -25,7 +25,11 @@ import {
   type HistoryWindow,
 } from "@/lib/history/range";
 import { missingLabels, rainfallBounds, visibleRainfallIntervals } from "@/lib/history/rainfall";
-import { rainfallTotals, type RainfallMode } from "@/lib/history/rainfall-totals";
+import {
+  hasRainfallReadings,
+  rainfallTotals,
+  type RainfallMode,
+} from "@/lib/history/rainfall-totals";
 import { parameterLabel } from "@/lib/labels";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
@@ -114,8 +118,11 @@ function SeriesStatus({
   if (result.status === "deferred") {
     return <EmptyState title={`${label}: chart unavailable`} />;
   }
-  if ("intervals" in result && mode !== "native") return null;
-  if (comparisonReadings(result).length === 0) {
+  const empty =
+    "intervals" in result && mode !== "native"
+      ? !hasRainfallReadings(result)
+      : comparisonReadings(result).length === 0;
+  if (empty) {
     return (
       <EmptyState
         title={`${label}: no readings ${displayedWindow ? "in the displayed window" : `in the last ${span}`}`}
@@ -124,7 +131,7 @@ function SeriesStatus({
       </EmptyState>
     );
   }
-  if (!("intervals" in result)) return null;
+  if (!("intervals" in result) || mode !== "native") return null;
 
   const missing = missingLabels(result).reduce((sum, gap) => sum + gap.count, 0);
   const intervals = visibleRainfallIntervals(result);
@@ -181,7 +188,9 @@ export function ComparisonBody({
     () =>
       sides.map(({ result }) =>
         mode !== "native" && result.status === "ok" && "intervals" in result
-          ? rainfallTotals(result, mode)
+          ? hasRainfallReadings(result)
+            ? rainfallTotals(result, mode)
+            : []
           : comparisonReadings(result),
       ),
     [sides, mode],

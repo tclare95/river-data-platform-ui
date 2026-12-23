@@ -27,7 +27,7 @@ import {
   type ObservationSummary,
 } from "@/lib/history/observation-summary";
 import { resolutionOf } from "@/lib/rdp/aggregates";
-import { readHistoryPeriod } from "@/lib/history/range";
+import { periodRel, readHistoryPeriod } from "@/lib/history/range";
 import { loadMeasurementDetail } from "@/lib/measurement-detail";
 import { epochMs } from "@/lib/rdp/contract";
 import type { PublicHealth, PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
@@ -297,6 +297,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
               period.range,
               period.window,
             )}
+            rel={periodRel(period.window)}
             prefetch={false}
             className="link text-sm"
           >

@@ -16,11 +16,12 @@ import {
   comparisonWindowLabel,
   HISTORY_RANGES,
   historyHref,
+  periodRel,
   rangeWindow,
   type ComparisonPeriod,
   type HistoryWindow,
 } from "@/lib/history/range";
-import { visibleRainfallIntervals } from "@/lib/history/rainfall";
+import { hasRainfallReadings } from "@/lib/history/rainfall-totals";
 import { buildSeries } from "@/lib/history/series";
 import { measurementPath, parameterLabel } from "@/lib/labels";
 import type { PublicMeasurement } from "@/lib/rdp/public";
@@ -48,7 +49,11 @@ function HistoryBody({
       <ErrorState
         title="History unavailable"
         action={
-          <a href={historyHref(measurement.measurementId, period)} className="link">
+          <a
+            href={historyHref(measurement.measurementId, period)}
+            rel={periodRel(period.window)}
+            className="link"
+          >
             Retry
           </a>
         }
@@ -70,7 +75,7 @@ function HistoryBody({
         <Announce
           targetId={STATUS_ID}
           text={
-            visibleRainfallIntervals(result).length
+            hasRainfallReadings(result)
               ? period.window
                 ? `Showing ${span}`
                 : `Showing ${span} of rainfall history`
