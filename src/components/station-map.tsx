@@ -1373,7 +1373,9 @@ export function StationMap({
                 <p className="text-ink-muted">
                   {conditions?.zoomedOut
                     ? "Zoom in for river conditions"
-                    : "Trends at up to four nearby gauges"}
+                    : inventorySettled
+                      ? "Trends at up to four nearby gauges"
+                      : "Finding stations…"}
                 </p>
               ) : null}
               {rainfallEnabled && rainfall.limited ? (

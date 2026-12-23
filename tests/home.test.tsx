@@ -96,7 +96,7 @@ describe("home page", () => {
     expect(within(section).getByRole("note")).toHaveTextContent("No live readings");
     expect(row("Colwick", "Water level")).toHaveTextContent(/mASD at/);
     expect(row("Colwick", "Water level")).not.toHaveTextContent("Stale");
-    expect(row("Kegworth", "Water level")).toHaveTextContent("No readings yet");
+    expect(row("Kegworth", "Water level")).toHaveTextContent("No latest reading");
     expect(row("Kegworth", "Water level").textContent).not.toMatch(READING);
     expect(row("Shardlow", "Flow")).toHaveTextContent("Stale");
     expect(row("Shardlow", "Water level")).not.toHaveTextContent("Stale");
