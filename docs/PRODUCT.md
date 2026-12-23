@@ -50,7 +50,7 @@ Totals show how many expected intervals or provider labels contributed. Partial 
 
 ## Community pilot
 
-When configured, sign in from a published measurement to follow it. Select a fresh, supported Environment Agency measurement with no published data to request collection. Verify the primary email first. **My measurements** shows follows, review decisions and publication links. A second account can track the same proposal without creating another collection. Operators review pending requests there and complete activation separately. Public browsing and reading remain anonymous.
+When configured, sign in from a published measurement to follow it. Select a fresh, supported Environment Agency measurement with no published data to request collection. Verify the primary email first. **My measurements** shows follows, review decisions and publication links. A second account can track the same proposal without creating another collection. Operators review pending requests there and complete activation separately. Public browsing and reading remain anonymous. Published requests don’t count towards the limit of five. **Delete account** on the same page asks for a recent sign-in check, then removes the person’s follows, their link to any requests and the account. The requests stay.
 
 ## Release and verification
 

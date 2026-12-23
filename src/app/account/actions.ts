@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { community, type CommunityAction } from "@/lib/community";
+import { community, deleteAccount, type CommunityAction } from "@/lib/community";
 
 export async function changeMeasurement(action: CommunityAction, key: string) {
   if (
@@ -14,4 +14,12 @@ export async function changeMeasurement(action: CommunityAction, key: string) {
   if ("error" in result) return result;
   revalidatePath("/account");
   return { saved: true };
+}
+
+/** Takes no arguments: only the session decides whose account is deleted. */
+export async function deleteMyAccount() {
+  const result = await deleteAccount();
+  // Data may be gone even though the account remains, so the page must not keep showing it.
+  if ("error" in result) revalidatePath("/account");
+  return result;
 }

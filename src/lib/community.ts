@@ -1,6 +1,6 @@
 import "server-only";
 import { accountsEnabled } from "./accounts-enabled";
-import { auth, clerkClient } from "@clerk/nextjs/server";
+import { auth, clerkClient, reverificationError } from "@clerk/nextjs/server";
 
 import { communityConfig, communityTransport } from "./rdp/community";
 import { readBoundedJson } from "./rdp/transport";
@@ -28,15 +28,16 @@ const errors: Record<string, string> = {
   conflict: "This request changed. Refresh to see its current status.",
 };
 const unavailable = "Your measurements are unavailable.";
+const signIn = "Sign in to continue.";
 
 export async function community(
-  action: CommunityAction | "list",
+  action: CommunityAction | "list" | "delete",
   key = "",
 ): Promise<{ account: Account } | { error: string }> {
   if (!accountsEnabled()) return { error: unavailable };
   try {
     const { userId, actor } = await auth();
-    if (!userId || actor) return { error: "Sign in to continue." };
+    if (!userId || actor) return { error: signIn };
     let verified = false;
     if (action === "request" || action === "approve") {
       const user = await (await clerkClient()).users.getUser(userId);
@@ -83,4 +84,39 @@ export async function community(
   } catch {
     return { error: unavailable };
   }
+}
+
+/**
+ * Removes the signed-in person's follows and their link to requests, then their Clerk user. Nothing is cleared without a
+ * recent sign-in check. The identity goes last because every retry needs it. Repeating any step is safe.
+ */
+export async function deleteAccount() {
+  if (!accountsEnabled()) return { error: unavailable };
+  let userId: string;
+  try {
+    const session = await auth();
+    if (!session.userId || session.actor) return { error: signIn };
+    // Second factor when the person has one, otherwise first factor, within 10 minutes.
+    if (!session.has({ reverification: "strict" })) return reverificationError("strict");
+    userId = session.userId;
+  } catch {
+    return { error: "Couldn’t delete your account. Try again." };
+  }
+  if ("error" in (await community("delete")))
+    return {
+      error: "Couldn’t delete your account. Some of your data may already be removed. Try again.",
+    };
+  try {
+    await (await clerkClient()).users.deleteUser(userId);
+  } catch (error) {
+    // Already deleted by an earlier attempt whose answer was lost.
+    if ((error as { status?: number } | null)?.status !== 404)
+      return {
+        error:
+          "Your follows are deleted and your requests no longer link to you, but your account remains. Try again.",
+      };
+  }
+  // Another tab may have saved something meanwhile. The account is gone, so a failure here changes nothing for the person.
+  await community("delete");
+  return { deleted: true as const };
 }

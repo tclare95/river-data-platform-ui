@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { changeMeasurement } from "@/app/account/actions";
+import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
 import AccountPage from "@/app/account/page";
 import { Accounts } from "@/components/community";
 import { community, type CommunityAction } from "@/lib/community";
@@ -8,13 +8,21 @@ import { parseInventoryPage } from "@/lib/rdp/inventory";
 // Recorded from the RDP Lambda handler. RDP keeps an identical copy (tests/RiverDataPlatform.Tests/fixtures).
 import journey from "./fixtures/community-journey.json";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), getUser: vi.fn(), post: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  getUser: vi.fn(),
+  deleteUser: vi.fn(),
+  post: vi.fn(),
+}));
 vi.mock("@clerk/nextjs/server", () => ({
   auth: mocks.auth,
-  clerkClient: async () => ({ users: { getUser: mocks.getUser } }),
+  clerkClient: async () => ({ users: { getUser: mocks.getUser, deleteUser: mocks.deleteUser } }),
+  reverificationError: vi.fn(),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ userId: "user_session", isLoaded: true, isSignedIn: true }),
+  useClerk: () => ({ signOut: vi.fn() }),
+  useReverification: (call: unknown) => call,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -33,7 +41,7 @@ const settings = {
   CLERK_SECRET_KEY: "test",
 };
 function signIn(userId: string, verified = true) {
-  mocks.auth.mockResolvedValue({ userId });
+  mocks.auth.mockResolvedValue({ userId, has: () => true });
   mocks.getUser.mockResolvedValue({
     id: userId,
     primaryEmailAddress: { verification: { status: verified ? "verified" : "unverified" } },
@@ -52,12 +60,13 @@ const step = (name: string) => journey.find((entry) => entry.step === name)!;
 async function play(name: string) {
   const { request, response, status } = step(name);
   signIn(request.subject, request.verified);
-  mocks.post.mockReset().mockResolvedValue(Response.json(response, { status }));
+  mocks.post.mockReset().mockImplementation(async () => Response.json(response, { status }));
   cleanup();
   if (request.action === "list") {
     render(<Accounts enabled>{await AccountPage()}</Accounts>);
     return;
   }
+  if (request.action === "delete") return deleteMyAccount();
   return changeMeasurement(request.action as CommunityAction, request.key);
 }
 
@@ -67,8 +76,9 @@ describe("recorded community journey", () => {
       await play(name);
       if (name === "unverified request") expect(mocks.post).not.toHaveBeenCalled();
       else {
-        expect(mocks.post).toHaveBeenCalledTimes(1);
-        expect(JSON.parse(mocks.post.mock.calls[0][0])).toEqual(request);
+        // Deletion repeats its call once the identity is gone.
+        expect(mocks.post).toHaveBeenCalledTimes(request.action === "delete" ? 2 : 1);
+        for (const [body] of mocks.post.mock.calls) expect(JSON.parse(body)).toEqual(request);
       }
     }
   });
@@ -140,6 +150,15 @@ describe("recorded community journey", () => {
     });
   });
 
+  it("deletes one account and keeps a request other people joined", async () => {
+    expect(await play("delete account")).toEqual({ deleted: true });
+    expect(mocks.deleteUser).toHaveBeenCalledWith(step("delete account").request.subject);
+    await play("deleted account");
+    expect(screen.getByText("No requests yet.")).toBeVisible();
+    await play("joined request after deletion");
+    expect(screen.getByText("Awaiting publication")).toBeVisible();
+  });
+
   it("shows review controls to the reviewer only", async () => {
     await play("review queue");
     expect(screen.getByText(/environment-agency \/ 4131-level-stage-i-15_min-mASD/)).toBeVisible();
@@ -154,7 +173,7 @@ describe("recorded community journey", () => {
 });
 
 describe("session boundary", () => {
-  it.each(["list", "backfill", "__proto__"])("refuses the action %s", async (action) => {
+  it.each(["list", "delete", "backfill", "__proto__"])("refuses the action %s", async (action) => {
     expect(await changeMeasurement(action as CommunityAction, "ea-one")).toHaveProperty("error");
     expect(mocks.post).not.toHaveBeenCalled();
   });

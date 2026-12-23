@@ -1,9 +1,17 @@
 "use client";
 
-import { ClerkProvider, SignInButton, UserButton, useAuth } from "@clerk/nextjs";
+import {
+  ClerkProvider,
+  SignInButton,
+  UserButton,
+  useAuth,
+  useClerk,
+  useReverification,
+} from "@clerk/nextjs";
+import { isReverificationCancelledError } from "@clerk/nextjs/errors";
 import Link from "next/link";
-import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
-import { changeMeasurement } from "@/app/account/actions";
+import { createContext, useContext, useId, useState, useTransition, type ReactNode } from "react";
+import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
 import type { CommunityAction } from "@/lib/community";
 import { Button } from "./button";
 import { NavLink } from "./nav-link";
@@ -20,6 +28,9 @@ export function Accounts({ enabled, children }: { enabled: boolean; children: Re
   );
 }
 
+// Clerk's own deletion would leave follows and requests behind. DeleteAccount removes both.
+const profile = { appearance: { elements: { profileSection__danger: { display: "none" } } } };
+
 export function AccountNav() {
   return useContext(Enabled) ? <SessionNav /> : null;
 }
@@ -32,7 +43,7 @@ function SessionNav() {
         <NavLink href="/account">My measurements</NavLink>
       </li>
       <li>
-        <UserButton />
+        <UserButton userProfileProps={profile} />
       </li>
     </>
   ) : (
@@ -104,5 +115,83 @@ function Save({ action, target }: Props) {
         </span>
       )}
     </span>
+  );
+}
+
+// A fresh sign-in also passes the check, so it works for sign-in methods Clerk can't check in place, such as social only.
+const unverified =
+  "Your account wasn’t deleted. Confirm it’s you to continue. If you can’t, sign out, sign in again and retry within 10 minutes.";
+
+export function DeleteAccount() {
+  return useContext(Enabled) ? <SessionDelete /> : null;
+}
+function SessionDelete() {
+  const { userId, isLoaded } = useAuth();
+  const { signOut } = useClerk();
+  const deleteVerified = useReverification(deleteMyAccount);
+  const [step, setStep] = useState<"idle" | "confirm" | "cancelled">("idle");
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<string>();
+  const warning = useId();
+  if (!isLoaded || !userId) return null;
+  const remove = () =>
+    start(async () => {
+      setMessage(undefined);
+      try {
+        const result = await deleteVerified();
+        if (!("deleted" in result))
+          return setMessage("error" in result ? result.error : unverified);
+      } catch (error) {
+        return setMessage(
+          isReverificationCancelledError(error)
+            ? unverified
+            : "Couldn’t delete your account. Some of your data may already be removed. Try again.",
+        );
+      }
+      // The session ended with the account, so Clerk may refuse to sign it out.
+      await signOut({ redirectUrl: "/" }).catch(() => window.location.replace("/"));
+    });
+  return (
+    <section className="mt-8">
+      <h2 className="mb-3 text-lg font-semibold">Delete account</h2>
+      {step === "confirm" ? (
+        <>
+          <p id={warning} className="mb-3 text-sm">
+            This permanently deletes your account and follows. Your requests stay, with no link to
+            you. Backups are erased within 35 days.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {/* aria-disabled keeps keyboard focus here while the deletion runs. */}
+            <Button
+              aria-describedby={warning}
+              aria-disabled={pending}
+              onClick={() => !pending && remove()}
+            >
+              {pending ? "Deleting…" : "Delete permanently"}
+            </Button>
+            <Button
+              autoFocus
+              aria-describedby={warning}
+              disabled={pending}
+              onClick={() => {
+                setMessage(undefined);
+                setStep("cancelled");
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button autoFocus={step === "cancelled"} onClick={() => setStep("confirm")}>
+          Delete account
+        </Button>
+      )}
+      {message && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {message}
+        </p>
+      )}
+    </section>
   );
 }

@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { PageMain } from "@/components/container";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/states";
-import { MeasurementAction } from "@/components/community";
+import { DeleteAccount, MeasurementAction } from "@/components/community";
 import { community, type Item } from "@/lib/community";
 import { measurementPath } from "@/lib/labels";
 
@@ -92,6 +92,7 @@ export default async function AccountPage() {
           )}
         </>
       )}
+      <DeleteAccount />
     </PageMain>
   );
 }

@@ -320,5 +320,58 @@
       "requests": [],
       "review": null
     }
+  },
+  {
+    "step": "delete account",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "delete",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": null
+    }
+  },
+  {
+    "step": "deleted account",
+    "request": {
+      "subject": "user_requester",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": null
+    }
+  },
+  {
+    "step": "joined request after deletion",
+    "request": {
+      "subject": "user_joiner",
+      "verified": false,
+      "action": "list",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [
+        {
+          "key": "b014403978e68fd86d99e2e4322dd74c6aa02142587b9a6a5cf3978f8cd03947",
+          "label": "Willington · level (mASD)",
+          "status": "collecting",
+          "measurementId": null,
+          "reviewIdentity": null
+        }
+      ],
+      "review": null
+    }
   }
 ]
