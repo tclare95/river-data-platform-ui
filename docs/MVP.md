@@ -23,7 +23,7 @@ Automated: `npm run check` passes (301 tests, build, bundle scan).
 ## Production follow-ups recorded on 20 November 2026
 
 1. Merge this PR; Production deploys from `main`. Then open `/compare?a=ea-shardlow-level&b=ea-shardlow-flow` on Production to confirm the comparison with real series.
-2. Add a Vercel Firewall rate-limit rule (per IP, for example 60/min) on `/api/measurements/*`, `/measurements/*` and `/compare`. This is an operator action in the Vercel dashboard. The per-instance budget already protects RDP's shared throttle.
+2. Add a Vercel Firewall rate-limit rule. **Published on 23 December 2026, logging only**, at 120 requests per 60 seconds per IP: see the [rule](ARCHITECTURE.md#vercel-firewall-rule). The per-instance budget already protects RDP's shared throttle.
 
 Everything else is already configured: OIDC (team issuer), the per-environment `RDP_*` variables, per-stage UI caller roles, and functions in `dub1`.
 

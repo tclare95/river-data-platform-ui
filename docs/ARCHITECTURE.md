@@ -45,7 +45,7 @@ Recharts draws the history chart. MapLibre GL JS loads in the browser for the Ex
 - **Validation** (`client.ts`): IDs must be in RDP's published catalogue before any per-measurement request; latest batches are 1–20 unique IDs; history windows need explicit offsets, are normalised to UTC, and are at most 366 days and 5,000 rows; `knownAt` is accepted only for period totals.
 - **Caching**: in-process TTLs (catalogue 5 min in its own slot, latest/health/first history pages 60 s) with in-flight de-duplication. Failures are never cached, and an expired entry is never served when a refresh fails: the page shows _unavailable_ instead of an old reading. Signed fetches use `cache: "no-store"`.
 - **Transport** (`live.ts`, `transport.ts`): Vercel OIDC token → STS `AssumeRoleWithWebIdentity` (900 s, cached until 60 s before expiry, one shared exchange on its own 6 s budget) → SigV4 over exact GETs. One deadline per call (8 s, history 20 s), at most one retry on 503/504/network errors with jitter and `Retry-After` capped at 2 s (never on 429), and a 4 MiB body cap.
-- **Upstream budget**: the RDP stage throttle (10 rps, burst 20) is shared with isHPPOpen and the predictor. Each instance allows at most 4 concurrent upstream reads and 3 requests/s (burst 6), waits at most 2 s for either, and otherwise fails fast as _unavailable_ without calling RDP. Across instances, add a Vercel Firewall rate-limit rule on `/api/measurements/*` (for example 60 requests/min per IP). Only fixed error codes leave the adapter; logs carry route templates and codes, never URLs, cursors, tokens or bodies.
+- **Upstream budget**: the RDP stage throttle (10 rps, burst 20) is shared with isHPPOpen and the predictor. Each instance allows at most 4 concurrent upstream reads and 3 requests/s (burst 6), waits at most 2 s for either, and otherwise fails fast as _unavailable_ without calling RDP. Across instances, the outer bound is the [Vercel Firewall rule](#vercel-firewall-rule), which only logs so far. Only fixed error codes leave the adapter; logs carry route templates and codes, never URLs, cursors, tokens or bodies.
 - **Modes** (`config.ts`): `fixture` (synthetic, labelled on the page, refused on Vercel Production; also the default for a non-Vercel `next start`) or `live` (Vercel Preview → staging, Production → production, and only RDP-UI's own role and the matching stage URL). Every module holding config, credentials or transport imports `server-only`.
 - **Public display** (`public.ts`): only providers whose licence allows public display with attribution (currently the Environment Agency, OGL v3.0) are shown, and only minimal projections leave the server. The three provenance times stay distinct and may be shown: when a value was **observed** (source time), when RDP **stored** it (`ingestedAt`, health `lastPersistedAt`) and when RDP **answered** (`retrievedAt`, history `requestAsOf`), plus health `lastAttemptAt`/`sourceState`. Source references, provider measure IDs, error codes, lags, request IDs and upstream errors never leave the server.
 
@@ -262,12 +262,25 @@ Each step is a separately approved operator action ([RDP PRODUCTION-READ-API.md#
 1. Release the RDP read handler that admits `river-data-platform-<stage>-ui-vercel-<environment>` on the four observation routes.
 2. Using operator credentials, render (`read_api_iam.py --ui`) and create that stage's caller stack `river-data-platform-<stage>-read-ui-caller`. It must be in the same Vercel team as the existing OIDC provider.
 3. In this Vercel project, enable OIDC (team issuer mode) and set server-only variables per environment: `RDP_DATA_MODE=live`, `RDP_AWS_REGION=eu-west-1`, `RDP_READ_API_URL=https://<api-id>.execute-api.eu-west-1.amazonaws.com/<stage>`, `RDP_ROLE_ARN=<UiRoleArn output>`. Preview binds to staging and Production to production.
-4. Add the Vercel Firewall rate-limit rule for `/api/measurements/*`, `/measurements/*` and `/compare` (each page view can make upstream reads).
+4. Publish the [Vercel Firewall rule](#vercel-firewall-rule).
 
-The [20 November MVP acceptance](MVP.md) verified signed observation reads on Preview and Production. The
-Vercel Firewall rule was outstanding at that check. Include the bounded discovery and River Tracer routes in scope
-when reviewing the rule. Verify signed reads from the relevant deployment after changing caller, stage or route configuration.
+The [20 November MVP acceptance](MVP.md) verified signed observation reads on Preview and Production. Verify signed reads from the relevant deployment after changing caller, stage or route configuration.
 Live mode reports an unavailable state when access fails.
+
+### Vercel Firewall rule
+
+Published on 23 December 2026. It counts requests per IP address over a fixed 60-second window, with a limit of 120.
+
+- **Paths:** those starting with `/measurements/`, `/api/measurements/` or `/compare`, because each can make upstream reads.
+- **Excluded:** requests with a `next-router-prefetch` header. Links prefetch as they scroll into view.
+- **Action:** log only. Nothing is blocked until the action is changed to 429 after the logged traffic has been reviewed.
+- **Not covered:** `/api/discovery/*` and `/api/river/*`.
+
+A visitor panning quickly with river conditions on can make about 60 of these requests a minute, estimated from the code, so
+keep the limit well above that. The rule is changed in the Vercel dashboard or with `vercel firewall`. `vercel.json` can't hold
+a rate limit, so update this section with any change.
+
+### RDP inventory status
 
 Production RDP has EA inventory reads and the UI caller grant. Staging inventory is disabled, so Preview and local
 fixtures show inventory unavailable at eligible zooms. The RDP evidence records an operator inventory read and the
