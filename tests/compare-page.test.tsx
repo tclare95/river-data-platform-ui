@@ -264,12 +264,50 @@ describe("compare page", () => {
       to: "2026-11-17T00:00:00.000Z",
     });
     expect(screen.getByText("Shardlow flow: no readings in the displayed window")).toBeVisible();
+    const station = screen.getByRole<HTMLAnchorElement>("link", { name: "Shardlow water level" });
+    expect(Object.fromEntries(new URL(station.href).searchParams)).toEqual({
+      range: "7d",
+      from: "2026-11-16T00:00:00.000Z",
+      to: "2026-11-17T00:00:00.000Z",
+    });
     expect(screen.getByRole("group", { name: /^Shared timeline/ })).toBeVisible();
     await userEvent.click(screen.getByText("Data coverage", { selector: "summary" }));
     expect(
       screen.getByText("Data coverage", { selector: "summary" }).closest("details"),
     ).toHaveTextContent("Coverage unverified");
   });
+
+  it.each(["daily", "24h", "native"])(
+    "says an empty rain gauge has no readings in the %s view, but not after a failed read",
+    async (rain) => {
+      const query = {
+        a: "ea-shardlow-level",
+        b: "ea-stone-rainfall",
+        rain,
+        from: "2026-11-16T00:00:00.000Z",
+        to: "2026-11-17T00:00:00.000Z",
+      };
+      useClient(
+        withHistory((body, path) => (path.includes("rainfall") ? { ...body, data: [] } : body)),
+      );
+      await renderCompare(query);
+      const message = "Stone rainfall: no readings in the displayed window";
+      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.queryByText(/unavailable/i)).toBeNull();
+      expect(screen.getByRole("group", { name: /^Shared timeline/ })).toBeVisible();
+      cleanup();
+
+      useClient(
+        withHistory((body, path) => {
+          if (path.includes("rainfall")) throw new RdpError("STORAGE_UNAVAILABLE", 503);
+          return body;
+        }),
+      );
+      await renderCompare(query);
+      expect(screen.getByRole("alert")).toHaveTextContent("Stone rainfall: history unavailable");
+      expect(screen.queryByText(message)).toBeNull();
+    },
+  );
 
   it("draws level and flow on one timeline and preserves the range links", async () => {
     await renderCompare({ a: "ea-shardlow-level", b: "ea-shardlow-flow", range: "7d" });

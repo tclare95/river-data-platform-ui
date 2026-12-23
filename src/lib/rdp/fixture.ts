@@ -6,6 +6,7 @@
  * deterministically. The UI labels fixture mode visibly, and Vercel Production refuses it (see config.ts).
  * The fixture cursor is a plain offset, not RDP's AEAD cursor.
  */
+import { boundaries, resolutionOf } from "./aggregates";
 import { RdpError } from "./errors";
 import type { RdpTransport } from "./transport";
 import { UPSTREAM_MEASUREMENTS_PATH } from "./upstream-measurements";
@@ -22,7 +23,10 @@ type FixtureMeasure = {
   missing?: (index: number) => boolean;
   /** Sample indexes stored as a correction (revision 2). */
   corrected?: (index: number) => boolean;
+  /** Reviewed interval evidence, in time order. Everything else is an `unknown` gap, as in RDP. */
+  evidence?: ReadonlyArray<{ from: string; to: string; state: "complete" | GapReason }>;
 };
+type GapReason = "not_collected" | "source_outage";
 
 const EA = {
   provider: "environment-agency",
@@ -74,6 +78,21 @@ export const FIXTURE_MEASURES: ReadonlyArray<FixtureMeasure> = [
     providerMeasureId: "4007-flow--i-15_min-m3_s",
     lagMinutes: 190,
     sample: (i) => round(85 + 20 * Math.sin(i / 55), 2),
+    // Collected from June 2025, with an unexplained empty September and a reviewed outage in February.
+    missing: (i) => {
+      const t = i * QUARTER_HOUR;
+      return (
+        t < Date.UTC(2025, 5) ||
+        (t >= Date.UTC(2025, 8) && t < Date.UTC(2025, 9)) ||
+        (t >= Date.UTC(2026, 1, 10) && t < Date.UTC(2026, 1, 24))
+      );
+    },
+    evidence: [
+      { from: "2023-01-01", to: "2025-06-01", state: "not_collected" },
+      { from: "2025-10-01", to: "2026-02-10", state: "complete" },
+      { from: "2026-02-10", to: "2026-02-24", state: "source_outage" },
+      { from: "2026-02-24", to: "2026-10-01", state: "complete" },
+    ],
   },
   {
     wire: {
@@ -128,6 +147,8 @@ export const FIXTURE_MEASURES: ReadonlyArray<FixtureMeasure> = [
     },
     providerMeasureId: "3014-rainfall-tipping_bucket_raingauge-t-15_min-mm",
     lagMinutes: 60,
+    // Nothing stored before 2022.
+    missing: (i) => i * QUARTER_HOUR < Date.UTC(2022, 0),
     sample: (i) => (i % 9 < 2 ? round(0.2 * ((i % 5) + 1), 1) : 0),
   },
 ];
@@ -225,6 +246,24 @@ function health(measure: FixtureMeasure, now: number) {
   };
 }
 
+/** RDP's `CoverageInventory.Describe`: undeclared time is an unknown gap, and unknown takes precedence. */
+function coverage(measure: FixtureMeasure, from: number, to: number) {
+  const gaps: { from: string; to: string; reason: GapReason | "unknown" }[] = [];
+  let at = from;
+  for (const entry of measure.evidence ?? []) {
+    const start = Math.max(Date.parse(entry.from), from);
+    const end = Math.min(Date.parse(entry.to), to);
+    if (end <= start) continue;
+    if (start > at) gaps.push({ from: iso(at), to: iso(start), reason: "unknown" });
+    if (entry.state !== "complete")
+      gaps.push({ from: iso(start), to: iso(end), reason: entry.state });
+    at = end;
+  }
+  if (at < to) gaps.push({ from: iso(at), to: iso(to), reason: "unknown" });
+  const unknown = gaps.some(({ reason }) => reason === "unknown");
+  return { status: unknown ? "unknown" : gaps.length > 0 ? "partial" : "complete", gaps };
+}
+
 function encodeCursor(offset: number) {
   return Buffer.from(JSON.stringify({ fixture: offset })).toString("base64url");
 }
@@ -244,6 +283,53 @@ function decodeCursor(cursor: string): number {
 function history(measure: FixtureMeasure, query: Readonly<Record<string, string>>, now: number) {
   const from = Date.parse(query.from ?? "");
   const to = Date.parse(query.to ?? "");
+  const resolution = resolutionOf(query.resolution);
+  if (resolution) {
+    const bounds = boundaries(resolution, to);
+    const last = newest(measure, now);
+    const rain = isTotal(measure);
+    const data = bounds.slice(1).map((end, i) => {
+      const start = bounds[i];
+      const values: number[] = [];
+      for (let t = start; last !== null && t < end && t <= last; t += QUARTER_HOUR)
+        if (!measure.missing?.(t / QUARTER_HOUR)) values.push(measure.sample(t / QUARTER_HOUR));
+      const expected = (end - start) / QUARTER_HOUR;
+      const sum = values.reduce((a, b) => a + b, 0);
+      const samples = !rain && values.length > 0;
+      return {
+        from: iso(start),
+        to: iso(end),
+        expected,
+        reported: values.length,
+        eligible: values.length,
+        minimum: samples ? Math.min(...values) : null,
+        maximum: samples ? Math.max(...values) : null,
+        mean: samples
+          ? Math.min(Math.max(...values), Math.max(Math.min(...values), sum / values.length))
+          : null,
+        totalMm: rain && expected === values.length ? round(sum, 2) : null,
+        labelConvention: rain ? "period_end" : null,
+      };
+    });
+    const { measurementId, parameter, unit, datum } = measure.wire;
+    return {
+      data,
+      meta: {
+        measurementId,
+        parameter,
+        unit,
+        datum,
+        resolution,
+        from: iso(from),
+        to: iso(to),
+        basis: rain ? "period_labels" : "samples",
+        intervalSeconds: 900,
+        requestAsOf: iso(now),
+        cutoff: iso(now - 365 * 86_400_000),
+        coverage: coverage(measure, from, to),
+      },
+    };
+  }
   const limit = Number(query.limit ?? "2000");
   if (
     !Number.isFinite(from) ||
@@ -273,7 +359,7 @@ function history(measure: FixtureMeasure, query: Readonly<Record<string, string>
     to: iso(to),
     requestAsOf: iso(now),
     cutoff: iso(now - 365 * 86_400_000),
-    coverage: { status: "unknown", gaps: [{ from: iso(from), to: iso(to), reason: "unknown" }] },
+    coverage: coverage(measure, from, to),
     pageIntegrity: "verified",
     nextCursor,
   };

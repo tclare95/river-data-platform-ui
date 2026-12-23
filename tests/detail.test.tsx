@@ -8,6 +8,7 @@ import type { RdpTransport } from "@/lib/rdp/transport";
 let getClient: () => RdpClient;
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
@@ -129,7 +130,7 @@ describe("measurement detail page", () => {
   it("says no observations rather than showing zero", async () => {
     await renderDetail("ea-kegworth-level");
     const latest = screen.getByRole("region", { name: "Latest reading" });
-    expect(latest).toHaveTextContent("No readings yet");
+    expect(latest).toHaveTextContent("No latest reading");
     expect(latest.textContent).not.toMatch(READING);
     expect(screen.queryByRole("region", { name: /Also at/ })).toBeNull();
   });

@@ -99,7 +99,14 @@ export function StationSelection({
                         />
                       </p>
                       <MeasurementAction action="follow" target={measurement.measurementId} />{" "}
-                      {comparisonAction(measurement)}
+                      {comparisonAction(measurement)}{" "}
+                      <Link
+                        className="link text-sm"
+                        prefetch={false}
+                        href={`${measurementPath(measurement.measurementId)}?range=month#history`}
+                      >
+                        3-year history
+                      </Link>
                       <ObservationSummaryDisclosure measurement={measurement} />
                     </>
                   ) : (

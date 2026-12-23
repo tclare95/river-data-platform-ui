@@ -1,4 +1,8 @@
-import { rainfallBounds, type RainfallResult } from "@/lib/history/rainfall";
+import {
+  rainfallBounds,
+  visibleRainfallIntervals,
+  type RainfallResult,
+} from "@/lib/history/rainfall";
 import type { HistoryWindow } from "@/lib/history/range";
 import { epochMs, tickKey } from "@/lib/rdp/contract";
 
@@ -173,12 +177,20 @@ export function rainfallTotals(history: RainfallResult, mode: Exclude<RainfallMo
   return points;
 }
 
+/** Whether the period holds any reading, including a last one labelled at its end. Ignores the lookback. */
+export function hasRainfallReadings(history: RainfallResult) {
+  return (
+    visibleRainfallIntervals(history).length > 0 ||
+    rainfallTotals(history, "hourly").some(({ used }) => used > 0)
+  );
+}
+
 export function rainfallTotalCoverage(total: RainfallTotal) {
   const status = total.status === "partial" ? "Partial · " : "";
   if (total.basis === "indicative") {
     return `${status}Indicative · ${total.used}/${total.expected} expected labels`;
   }
-  return `${status}${total.used}/${total.expected} verified intervals`;
+  return `${status}${total.used}/${total.expected} usable intervals`;
 }
 
 const depth = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 7 });
