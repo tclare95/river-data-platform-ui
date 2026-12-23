@@ -60,6 +60,7 @@ import {
   mapViewParams,
   readMapContext,
   type MapContext,
+  type MapOverlay,
 } from "@/lib/map-context";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 import type { RiverDirection } from "@/lib/rdp/river-tracer";
@@ -100,7 +101,7 @@ function cameraParams(map: MapLibreMap) {
   return mapViewParams({ center: [lng, Math.max(-85, Math.min(lat, 85))], zoom: map.getZoom() });
 }
 
-export type WorkspacePanel = "stations" | "layers" | "catchment" | "comparison";
+export type WorkspacePanel = "stations" | "layers" | "catchment" | "comparison" | "saved";
 
 // A slightly translucent surface prevents Chromium from blanking the WebGL map above a scrolling panel.
 const panelClass =
@@ -138,8 +139,10 @@ function inventoryRainfall(
 export function StationMap({
   stations,
   items,
+  catalogueUnavailable = false,
   filteredStationIds,
   initialContext,
+  focusOnMount = false,
   onMapUrlChange,
   comparisonAction,
   comparisonCount,
@@ -147,13 +150,17 @@ export function StationMap({
   comparison,
   comparisonHistory,
   stationList,
+  saved,
+  favouriteAction,
   panel,
   setPanel,
 }: {
   stations: readonly LocatedStation[];
   items: readonly OverviewItem[];
+  catalogueUnavailable?: boolean;
   filteredStationIds: ReadonlySet<string>;
   initialContext: MapContext;
+  focusOnMount?: boolean;
   onMapUrlChange: (context: MapContext) => void;
   comparisonAction: (measurement: PublicMeasurement) => ReactNode;
   comparisonCount: number;
@@ -161,17 +168,19 @@ export function StationMap({
   comparison: ReactNode;
   comparisonHistory: ReactNode;
   stationList: ReactNode;
+  saved: ReactNode;
+  favouriteAction: (name: string, gauges: [MapContext, ...MapContext[]]) => ReactNode;
   panel: WorkspacePanel | null;
   setPanel: Dispatch<SetStateAction<WorkspacePanel | null>>;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const focusSelection = useRef(false);
+  const focusSelection = useRef(focusOnMount);
   const detailsId = useId();
   const { view: initialView, station: initialStationId, trace: initialTrace } = initialContext;
   const panelId = useId();
   const traceButtonId = useId();
-  const panelFocus = useRef(false);
+  const panelFocus = useRef(focusOnMount);
   const pushMapChange = useRef(false);
   const writeMap = useCallback(
     (params: Record<string, string | undefined>, push = false) => {
@@ -222,9 +231,10 @@ export function StationMap({
     setBrowseInventory((value) => value + 1);
   }, [setPanel]);
   const [showStations, setShowStations] = useState(initialContext.showStations ?? true);
-  const [rainfallPeriod, setRainfallPeriod] = useState<RainfallMapPeriod | "">("");
+  const [overlay, setOverlay] = useState<MapOverlay | undefined>(initialContext.overlay);
+  const showConditions = overlay === "conditions";
+  const rainfallPeriod = overlay && overlay !== "conditions" ? overlay : "";
   const rainfallEnabled = rainfallPeriod !== "";
-  const [showConditions, setShowConditions] = useState(false);
   const [tracePending, setTracePending] = useState(false);
   const [direction, setDirection] = useState<RiverDirection>(initialTrace?.direction ?? "upstream");
   const [trace, setTrace] = useState<Trace | undefined>(() =>
@@ -464,7 +474,9 @@ export function StationMap({
     point === initialTrace.point &&
     (!upstreamResult || (!!catchment && (!discovery || discovery.status === "loading"))) &&
     !trace?.error;
-  const sharedStationId = selected || awaitingCatchment ? selectedId : undefined;
+  // A failed catalogue read cannot show that a station is missing, so keep its ID.
+  const sharedStationId =
+    selected || awaitingCatchment || catalogueUnavailable ? selectedId : undefined;
 
   useEffect(() => {
     let active = true;
@@ -537,7 +549,14 @@ export function StationMap({
 
   const unavailable = status === "unavailable";
   const activePanel =
-    unavailable && panel !== "comparison" && panel !== "layers" ? "stations" : panel;
+    unavailable && panel !== "comparison" && panel !== "layers" && panel !== "saved"
+      ? "stations"
+      : panel;
+
+  // Opening a saved item replaces the map. The panel and selection effects below can move focus on.
+  useEffect(() => {
+    if (focusOnMount) container.current?.focus({ preventScroll: true });
+  }, [focusOnMount]);
 
   useEffect(() => {
     if (activePanel && panelFocus.current) {
@@ -902,6 +921,7 @@ export function StationMap({
           : undefined,
       showStations: showStations ? undefined : false,
       filters,
+      overlay,
       trace: point
         ? { point, direction, showCatchment: sharedCatchment, bothDirections, hiddenRoutes }
         : undefined,
@@ -919,6 +939,7 @@ export function StationMap({
     inventoryLatitude,
     map,
     filters,
+    overlay,
     showStations,
     point,
     direction,
@@ -1049,6 +1070,41 @@ export function StationMap({
         measurement,
         latest: latestById.get(measurement.measurementId),
       }));
+  // A gauge can be selected through either feed, so prefer its catalogue station when there is one.
+  const linkedStationIds = new Set(
+    measures.flatMap(({ measurement }) => (measurement ? [measurement.stationId] : [])),
+  );
+  const catalogueStation =
+    linkedStationIds.size === 1
+      ? stations.find(({ stationId }) => linkedStationIds.has(stationId))
+      : undefined;
+  // A provider station keeps its own identity after its gauge is published, so match either one.
+  const linkedInventory =
+    inventorySelected ??
+    inventoryStations?.find(({ measures }) => {
+      const linked = measures.flatMap(({ measurementId }) => {
+        const measurement = measurementId && publishedMeasurements.get(measurementId);
+        return measurement ? [measurement.stationId] : [];
+      });
+      return linked.length > 0 && linked.every((id) => id === catalogueStation?.stationId);
+    });
+  const [gauge, ...otherGauges]: MapContext[] = [
+    ...(catalogueStation ? [{ station: catalogueStation.stationId }] : []),
+    ...(linkedInventory
+      ? [
+          {
+            inventory: linkedInventory.key,
+            inventoryPosition: [
+              linkedInventory.position.longitude,
+              linkedInventory.position.latitude,
+            ] as [number, number],
+          },
+        ]
+      : []),
+  ];
+  const gauges: [MapContext, ...MapContext[]] | undefined = gauge && [gauge, ...otherGauges];
+  const stationMissing =
+    !!selectedId && !activeStation && !inventoryKey && !awaitingCatchment && !catalogueUnavailable;
 
   function dismissStation() {
     cancelTrace();
@@ -1066,6 +1122,7 @@ export function StationMap({
   if (items.length) {
     panelButtons.push({ name: "comparison", label: `Compare (${comparisonCount})` });
   }
+  panelButtons.push({ name: "saved", label: "Saved" });
 
   function panelProps(name: WorkspacePanel) {
     return {
@@ -1183,7 +1240,7 @@ export function StationMap({
           hidden={
             activePanel !== null ||
             choosingTracePoint ||
-            (!activeStation && !inventoryKey) ||
+            (!activeStation && !inventoryKey && !stationMissing) ||
             unavailable
           }
           className="explorer-station-panel pointer-events-none [@media(scripting:none)]:hidden"
@@ -1231,8 +1288,25 @@ export function StationMap({
                 }
               >
                 Trace upstream
-              </Button>
+              </Button>{" "}
+              {gauges ? favouriteAction(activeStation.name, gauges) : null}
             </StationSelection>
+          ) : stationMissing && !unavailable ? (
+            <div className="pointer-events-auto rounded-lg bg-surface shadow-md">
+              <EmptyState
+                title="Station unavailable"
+                action={
+                  <Button
+                    onClick={() => {
+                      select(undefined);
+                      container.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    Clear selection
+                  </Button>
+                }
+              />
+            </div>
           ) : inventoryKey && !unavailable ? (
             <div className="pointer-events-auto rounded-lg bg-surface shadow-md">
               {awaitingInventory ? (
@@ -1277,8 +1351,7 @@ export function StationMap({
                   value={rainfallPeriod}
                   onChange={(event) => {
                     const period = event.target.value as RainfallMapPeriod | "";
-                    if (period) setShowConditions(false);
-                    setRainfallPeriod(period);
+                    setOverlay(period || undefined);
                   }}
                 >
                   <option value="">Off</option>
@@ -1292,10 +1365,7 @@ export function StationMap({
               <Button
                 aria-pressed={showConditions}
                 className="aria-pressed:border-accent aria-pressed:bg-accent-soft"
-                onClick={() => {
-                  if (!showConditions) setRainfallPeriod("");
-                  setShowConditions(!showConditions);
-                }}
+                onClick={() => setOverlay(showConditions ? undefined : "conditions")}
               >
                 River conditions
               </Button>
@@ -1554,6 +1624,14 @@ export function StationMap({
         <div {...panelProps("comparison")} className={unavailable ? "p-3" : panelClass}>
           {comparison}
           {activePanel === "comparison" ? comparisonHistory : null}
+        </div>
+        <div
+          {...panelProps("saved")}
+          role="region"
+          aria-label="Saved"
+          className={unavailable ? "p-3" : panelClass}
+        >
+          {saved}
         </div>
       </div>
     </div>

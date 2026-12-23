@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { InlineComparison } from "@/components/compare/inline-comparison";
 import { MeasurementList } from "@/components/measurement-list";
+import { FavouriteButton, SavedPanel } from "@/components/saved-explorer";
 import { StationMap, type WorkspacePanel } from "@/components/station-map";
 import { EmptyState, ErrorState } from "@/components/states";
 import { Button } from "@/components/button";
@@ -25,9 +26,10 @@ import {
   writeExplorerParams,
   type ExplorerState,
 } from "@/lib/explorer-state";
-import { readMapContext, type MapContext } from "@/lib/map-context";
+import { LOCATION_ZOOM, readMapContext, type MapContext } from "@/lib/map-context";
 import type { OverviewItem } from "@/lib/overview";
 import type { PublicMeasurement } from "@/lib/rdp/public";
+import { favouriteQuery, hasValidPeriod, viewQuery, type SavedItem } from "@/lib/saved";
 
 export const ANNOUNCE_DELAY_MS = 500;
 
@@ -41,6 +43,10 @@ function comparisonBlock(selected: readonly PublicMeasurement[], candidate: Publ
   }
   if (selected.length >= COMPARE_SLOTS.length) return "Four measurements selected";
   if (needsMoreCompareAxes([...selected, candidate])) return "Needs a third axis";
+}
+
+function openingPanel(map: MapContext): WorkspacePanel | null {
+  return map.trace && !map.station && !map.inventory ? "catchment" : null;
 }
 
 function restoreSelection(state: ExplorerState, items: readonly OverviewItem[]): ExplorerState {
@@ -90,10 +96,10 @@ export function MeasurementExplorer({
     presentation,
     invalidSelection,
   } = state;
-  const [panel, setPanel] = useState<WorkspacePanel | null>(() =>
-    state.map.trace && !state.map.station && !state.map.inventory ? "catchment" : null,
-  );
-  const [mapRestore, setMapRestore] = useState({ context: state.map, revision: 0 });
+  const [panel, setPanel] = useState<WorkspacePanel | null>(() => openingPanel(state.map));
+  const [mapRestore, setMapRestore] = useState({ context: state.map, revision: 0, focus: false });
+  const notice = useRef<HTMLDivElement>(null);
+  const [openedNotice, setOpenedNotice] = useState({ text: "", limited: false });
   const currentMap = useRef(state.map);
   const shareInput = useRef<HTMLInputElement>(null);
   const [shareResult, setShareResult] = useState({ copied: false, url: "" });
@@ -119,7 +125,11 @@ export function MeasurementExplorer({
       const previous = currentMap.current;
       if (mapKey !== JSON.stringify(explorerMapParams(previous))) {
         currentMap.current = next.map;
-        setMapRestore(({ revision }) => ({ context: next.map, revision: revision + 1 }));
+        setMapRestore(({ revision }) => ({
+          context: next.map,
+          revision: revision + 1,
+          focus: false,
+        }));
         const pointChanged =
           next.map.trace?.point[0] !== previous.trace?.point[0] ||
           next.map.trace?.point[1] !== previous.trace?.point[1];
@@ -135,6 +145,7 @@ export function MeasurementExplorer({
       }
       setState(next);
       setShareResult({ copied: false, url: "" });
+      setOpenedNotice({ text: "", limited: false });
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
@@ -225,6 +236,69 @@ export function MeasurementExplorer({
   );
   const filtered = q.trim() !== "" || type !== null;
 
+  /** Apply the current URL as a new view and move focus out of the replaced workspace. */
+  function openFromUrl(panel: (map: MapContext) => WorkspacePanel | null) {
+    const next = restoreSelection(readExplorerState(new URLSearchParams(location.search)), items);
+    currentMap.current = next.map;
+    setMapRestore(({ revision }) => ({ context: next.map, revision: revision + 1, focus: true }));
+    setPanel(panel(next.map));
+    setState(next);
+    setShareResult({ copied: false, url: "" });
+  }
+
+  // Without a catalogue, a missing gauge cannot be told apart from a failed read.
+  function missingFromCatalogue(query: string) {
+    if (catalogueUnavailable) return { compared: 0, station: false };
+    const { ids, map } = readExplorerState(new URLSearchParams(query));
+    return {
+      compared: ids.filter(
+        (id) => !items.some(({ measurement }) => measurement.measurementId === id),
+      ).length,
+      // A restored catchment can supply a station that the catalogue omits.
+      station: !!map.station && !map.trace && !locations.has(map.station),
+    };
+  }
+
+  function openView({ name, query }: SavedItem) {
+    if (!hasValidPeriod(query)) return;
+    const path = explorerSharePath(readExplorerState(new URLSearchParams(viewQuery(query))));
+    if (path !== location.pathname + location.search) window.history.pushState(null, "", path);
+    openFromUrl(openingPanel);
+    const { compared } = missingFromCatalogue(query);
+    setOpenedNotice(
+      compared
+        ? {
+            text: `${plural(compared, "compared measurement is", "compared measurements are")} unavailable`,
+            limited: true,
+          }
+        : { text: `${name} opened`, limited: false },
+    );
+  }
+
+  function openFavourite(query: string) {
+    const gauge = readMapContext(new URLSearchParams(query));
+    const position = gauge.station ? locations.get(gauge.station)?.position : undefined;
+    const center = position
+      ? ([position.longitude, position.latitude] as [number, number])
+      : gauge.inventoryPosition;
+    if (!center) return;
+    const current = readMapContext(new URLSearchParams(location.search));
+    const { station, inventory, inventoryPosition } = gauge;
+    const zoom = Math.max(current.view?.zoom ?? 0, LOCATION_ZOOM);
+    writeExplorerParams(
+      explorerMapParams({
+        ...current,
+        station,
+        inventory,
+        inventoryPosition,
+        view: { center, zoom },
+      }),
+      true,
+    );
+    openFromUrl(() => null);
+    setOpenedNotice({ text: "", limited: false });
+  }
+
   const count = filtered
     ? results.length === 0
       ? "No measurements found"
@@ -237,204 +311,256 @@ export function MeasurementExplorer({
   }, [count, filtered]);
 
   return (
-    <StationMap
-      key={mapRestore.revision}
-      panel={panel}
-      setPanel={setPanel}
-      stations={stations}
-      items={items}
-      filteredStationIds={filteredStationIds}
-      initialContext={mapRestore.context}
-      onMapUrlChange={rememberMap}
-      comparisonAction={addToComparison}
-      comparisonCount={selected.length}
-      shareControls={
-        <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => void copyExplorerLink()}>Copy link</Button>
-          <span aria-live="polite" className="text-sm">
-            {shareResult.copied ? "Link copied" : ""}
-          </span>
-          {shareResult.url ? (
-            <label className="min-w-0 flex-1 text-sm">
-              Copy this link
-              <input
-                ref={shareInput}
-                readOnly
-                value={shareResult.url}
-                className="w-full rounded border border-line-input px-2 py-1"
-              />
-            </label>
-          ) : null}
-        </div>
-      }
-      comparison={
-        <>
-          {invalidSelection && !catalogueUnavailable ? (
-            <p className="mb-2 text-sm text-ink-muted">Some linked measurements are unavailable.</p>
-          ) : null}
-          {items.length > 0 ? (
-            <section aria-label="Comparison selection">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p aria-live="polite" className="text-sm font-medium">
-                  {selected.length === 0
-                    ? "Choose measurements"
-                    : `${selected.length} of ${COMPARE_SLOTS.length} selected`}
-                  {selected.length === 1 ? " · Add another to compare" : ""}
-                </p>
-                {selected.length >= 2 && historicalWindow !== null ? (
-                  <Link
-                    aria-label="Compare selected measurements"
-                    href={compareHref(ids, sharedRange, historicalWindow, presentation)}
-                    prefetch={false}
-                    className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-surface hover:bg-accent-strong"
-                  >
-                    Compare
-                  </Link>
-                ) : null}
-              </div>
-              {selected.length > 0 ? (
-                <ul aria-label="Selected measurements" className="mt-1 flex flex-wrap gap-1.5">
-                  {selected.map((measurement) => (
-                    <li
-                      key={measurement.measurementId}
-                      className="flex items-center gap-2 rounded-md border border-line px-2 text-sm"
-                    >
-                      {comparisonLabel(measurement)}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${comparisonLabel(measurement)}`}
-                        className="link min-h-10"
-                        onClick={() => {
-                          const offsets = { ...presentation.offsets };
-                          delete offsets[measurement.measurementId];
-                          updateComparison({
-                            ids: ids.filter((id) => id !== measurement.measurementId),
-                            presentation: { ...presentation, offsets },
-                          });
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </section>
-          ) : null}
-        </>
-      }
-      comparisonHistory={
-        ids.length >= 2 ? (
-          <InlineComparison
-            ids={ids}
-            period={{ range, window: historicalWindow }}
-            onPeriodChange={({ range, window }) => updateComparison({ range, window })}
-            presentation={presentation}
-            onPresentationChange={(presentation) => updateComparison({ presentation })}
+    <>
+      <div
+        ref={notice}
+        tabIndex={-1}
+        className={
+          openedNotice.limited ? "mb-1 flex shrink-0 items-center gap-2 text-sm" : "sr-only"
+        }
+      >
+        <p role="status">{openedNotice.text}</p>
+        {openedNotice.limited ? (
+          <button
+            type="button"
+            className="link min-h-10"
+            onClick={() => {
+              setOpenedNotice({ text: "", limited: false });
+              // The button goes away, so keep the keyboard position just before the map tools.
+              notice.current?.focus({ preventScroll: true });
+            }}
+          >
+            Dismiss
+          </button>
+        ) : null}
+      </div>
+      <StationMap
+        catalogueUnavailable={catalogueUnavailable}
+        key={mapRestore.revision}
+        panel={panel}
+        setPanel={setPanel}
+        stations={stations}
+        items={items}
+        filteredStationIds={filteredStationIds}
+        initialContext={mapRestore.context}
+        focusOnMount={mapRestore.focus}
+        saved={
+          <SavedPanel
+            viewNote={(query) => {
+              const { compared, station } = missingFromCatalogue(query);
+              const missing = compared + Number(station);
+              const text = missing ? `${plural(missing, "gauge", "gauges")} unavailable` : "";
+              // Opening would quietly swap the saved dates for a rolling range.
+              if (!hasValidPeriod(query))
+                return { text: "Saved period unavailable on this device", blocked: true };
+              return text ? { text } : undefined;
+            }}
+            favouriteNote={(query) => {
+              const { station } = readMapContext(new URLSearchParams(query));
+              if (!station || locations.has(station)) return undefined;
+              return catalogueUnavailable ? "Measurements unavailable" : "No longer on the map";
+            }}
+            onOpenView={openView}
+            onOpenFavourite={openFavourite}
           />
-        ) : null
-      }
-      stationList={
-        <section aria-labelledby={listId} className="@container min-w-0">
-          <h2 id={listId} tabIndex={-1} className="mb-3 text-lg font-semibold">
-            Stations
-          </h2>
-          {items.length > 0 ? (
-            <>
-              <form
-                role="search"
-                action="/"
-                method="get"
-                onSubmit={(event) => event.preventDefault()}
-                className="space-y-4 sm:flex sm:flex-wrap sm:items-end sm:gap-x-6 sm:gap-y-4 sm:space-y-0"
-              >
-                {Object.entries({
-                  ...explorerComparisonParams(state),
-                  ...explorerMapParams(mapRestore.context),
-                }).map(([name, value]) =>
-                  value === undefined ? null : (
-                    <input key={name} type="hidden" name={name} value={value} />
-                  ),
-                )}
-                <label htmlFor={searchId} className="sr-only">
-                  Search
-                </label>
+        }
+        favouriteAction={(name, [gauge, ...others]) => {
+          const queries = [favouriteQuery(gauge), ...others.map(favouriteQuery)] as const;
+          return <FavouriteButton key={queries[0]} name={name} queries={queries} />;
+        }}
+        onMapUrlChange={rememberMap}
+        comparisonAction={addToComparison}
+        comparisonCount={selected.length}
+        shareControls={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => void copyExplorerLink()}>Copy link</Button>
+            <span aria-live="polite" className="text-sm">
+              {shareResult.copied ? "Link copied" : ""}
+            </span>
+            {shareResult.url ? (
+              <label className="min-w-0 flex-1 text-sm">
+                Copy this link
                 <input
-                  id={searchId}
-                  type="search"
-                  name="q"
-                  value={q}
-                  maxLength={MAX_QUERY_LENGTH}
-                  onChange={(event) => updateSearch({ q: event.target.value, type })}
-                  placeholder="Station, river or measurement type"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="block h-11 w-full max-w-copy rounded-md border border-line-input bg-surface px-3 text-base placeholder:text-ink-muted focus-visible:border-accent"
+                  ref={shareInput}
+                  readOnly
+                  value={shareResult.url}
+                  className="w-full rounded border border-line-input px-2 py-1"
                 />
-                {/* Shown whenever it can narrow results, or when the URL already applied a type. */}
-                {types.length > 1 || type !== null ? (
-                  <fieldset>
-                    <legend className="sr-only">Type</legend>
-                    <div className="flex flex-wrap gap-2">
-                      {[null, ...types].map((value) => (
-                        <label
-                          key={value ?? "all"}
-                          className="inline-flex h-10 cursor-pointer items-center rounded-full border border-line-strong bg-surface px-3.5 text-sm has-checked:border-accent has-checked:bg-accent-soft has-checked:font-semibold has-checked:text-accent-strong has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
-                        >
-                          <input
-                            type="radio"
-                            name="type"
-                            value={value ?? ""}
-                            checked={type === value}
-                            onChange={() => updateSearch({ q, type: value })}
-                            className="sr-only"
-                          />
-                          {value === null ? "All" : parameterLabel(value)}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                ) : null}
-                <noscript>
-                  <Button type="submit">Search</Button>
-                </noscript>
-              </form>
-
-              {results.length > 0 ? <p className="mt-4 text-sm text-ink-muted">{count}</p> : null}
-              {/* Announced once typing pauses, not on every keystroke. */}
-              <p role="status" className="sr-only">
-                {announcement}
-              </p>
-            </>
-          ) : null}
-          <div className="mt-3">
-            {catalogueUnavailable ? (
-              <ErrorState title="Measurements unavailable" />
-            ) : items.length === 0 ? (
-              <EmptyState title="No measurements yet" />
-            ) : groups.length > 0 ? (
-              <MeasurementList groups={groups} comparisonAction={addToComparison} />
-            ) : (
-              <EmptyState
-                title="No matching measurements"
-                // A real link, so it also clears a script-free GET search.
-                action={
-                  <Link
-                    href="/"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      updateSearch({ q: "", type: null });
-                    }}
-                    className="inline-flex min-h-10 items-center rounded-md border border-line-strong bg-surface px-3.5 text-sm font-medium transition-colors hover:bg-canvas"
-                  >
-                    Clear search
-                  </Link>
-                }
-              />
-            )}
+              </label>
+            ) : null}
           </div>
-        </section>
-      }
-    />
+        }
+        comparison={
+          <>
+            {invalidSelection && !catalogueUnavailable ? (
+              <p className="mb-2 text-sm text-ink-muted">
+                Some linked measurements are unavailable.
+              </p>
+            ) : null}
+            {items.length > 0 ? (
+              <section aria-label="Comparison selection">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p aria-live="polite" className="text-sm font-medium">
+                    {selected.length === 0
+                      ? "Choose measurements"
+                      : `${selected.length} of ${COMPARE_SLOTS.length} selected`}
+                    {selected.length === 1 ? " · Add another to compare" : ""}
+                  </p>
+                  {selected.length >= 2 && historicalWindow !== null ? (
+                    <Link
+                      aria-label="Compare selected measurements"
+                      href={compareHref(ids, sharedRange, historicalWindow, presentation)}
+                      prefetch={false}
+                      className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-surface hover:bg-accent-strong"
+                    >
+                      Compare
+                    </Link>
+                  ) : null}
+                </div>
+                {selected.length > 0 ? (
+                  <ul aria-label="Selected measurements" className="mt-1 flex flex-wrap gap-1.5">
+                    {selected.map((measurement) => (
+                      <li
+                        key={measurement.measurementId}
+                        className="flex items-center gap-2 rounded-md border border-line px-2 text-sm"
+                      >
+                        {comparisonLabel(measurement)}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${comparisonLabel(measurement)}`}
+                          className="link min-h-10"
+                          onClick={() => {
+                            const offsets = { ...presentation.offsets };
+                            delete offsets[measurement.measurementId];
+                            updateComparison({
+                              ids: ids.filter((id) => id !== measurement.measurementId),
+                              presentation: { ...presentation, offsets },
+                            });
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+            ) : null}
+          </>
+        }
+        comparisonHistory={
+          ids.length >= 2 ? (
+            <InlineComparison
+              ids={ids}
+              period={{ range, window: historicalWindow }}
+              onPeriodChange={({ range, window }) => updateComparison({ range, window })}
+              presentation={presentation}
+              onPresentationChange={(presentation) => updateComparison({ presentation })}
+            />
+          ) : null
+        }
+        stationList={
+          <section aria-labelledby={listId} className="@container min-w-0">
+            <h2 id={listId} tabIndex={-1} className="mb-3 text-lg font-semibold">
+              Stations
+            </h2>
+            {items.length > 0 ? (
+              <>
+                <form
+                  role="search"
+                  action="/"
+                  method="get"
+                  onSubmit={(event) => event.preventDefault()}
+                  className="space-y-4 sm:flex sm:flex-wrap sm:items-end sm:gap-x-6 sm:gap-y-4 sm:space-y-0"
+                >
+                  {Object.entries({
+                    ...explorerComparisonParams(state),
+                    ...explorerMapParams(mapRestore.context),
+                  }).map(([name, value]) =>
+                    value === undefined ? null : (
+                      <input key={name} type="hidden" name={name} value={value} />
+                    ),
+                  )}
+                  <label htmlFor={searchId} className="sr-only">
+                    Search
+                  </label>
+                  <input
+                    id={searchId}
+                    type="search"
+                    name="q"
+                    value={q}
+                    maxLength={MAX_QUERY_LENGTH}
+                    onChange={(event) => updateSearch({ q: event.target.value, type })}
+                    placeholder="Station, river or measurement type"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="block h-11 w-full max-w-copy rounded-md border border-line-input bg-surface px-3 text-base placeholder:text-ink-muted focus-visible:border-accent"
+                  />
+                  {/* Shown whenever it can narrow results, or when the URL already applied a type. */}
+                  {types.length > 1 || type !== null ? (
+                    <fieldset>
+                      <legend className="sr-only">Type</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {[null, ...types].map((value) => (
+                          <label
+                            key={value ?? "all"}
+                            className="inline-flex h-10 cursor-pointer items-center rounded-full border border-line-strong bg-surface px-3.5 text-sm has-checked:border-accent has-checked:bg-accent-soft has-checked:font-semibold has-checked:text-accent-strong has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
+                          >
+                            <input
+                              type="radio"
+                              name="type"
+                              value={value ?? ""}
+                              checked={type === value}
+                              onChange={() => updateSearch({ q, type: value })}
+                              className="sr-only"
+                            />
+                            {value === null ? "All" : parameterLabel(value)}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ) : null}
+                  <noscript>
+                    <Button type="submit">Search</Button>
+                  </noscript>
+                </form>
+
+                {results.length > 0 ? <p className="mt-4 text-sm text-ink-muted">{count}</p> : null}
+                {/* Announced once typing pauses, not on every keystroke. */}
+                <p role="status" className="sr-only">
+                  {announcement}
+                </p>
+              </>
+            ) : null}
+            <div className="mt-3">
+              {catalogueUnavailable ? (
+                <ErrorState title="Measurements unavailable" />
+              ) : items.length === 0 ? (
+                <EmptyState title="No measurements yet" />
+              ) : groups.length > 0 ? (
+                <MeasurementList groups={groups} comparisonAction={addToComparison} />
+              ) : (
+                <EmptyState
+                  title="No matching measurements"
+                  // A real link, so it also clears a script-free GET search.
+                  action={
+                    <Link
+                      href="/"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        updateSearch({ q: "", type: null });
+                      }}
+                      className="inline-flex min-h-10 items-center rounded-md border border-line-strong bg-surface px-3.5 text-sm font-medium transition-colors hover:bg-canvas"
+                    >
+                      Clear search
+                    </Link>
+                  }
+                />
+              )}
+            </div>
+          </section>
+        }
+      />
+    </>
   );
 }
