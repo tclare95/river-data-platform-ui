@@ -431,7 +431,13 @@ describe("measurement explorer", () => {
     const map = within(screen.getByRole("region", { name: "River map" }));
     const marker = await map.findByRole("button", { name: /^Test inventory · Multiple types/ });
     marker.focus();
-    expect(await map.findByRole("button", { name: /Test inventory.*1.3 .*↑ Rising/ })).toBe(marker);
+    expect(
+      await map.findByRole(
+        "button",
+        { name: /Test inventory.*1.3 .*↑ Rising/ },
+        { timeout: 5_000 },
+      ),
+    ).toBe(marker);
     expect(marker).toHaveFocus();
     expect(
       map.getByRole("button", { name: "Rain Lane · Rainfall · No published data" }),
@@ -507,7 +513,7 @@ describe("measurement explorer", () => {
     expect(
       map.queryByRole("button", { name: /Stale|Reading unavailable/ }),
     ).not.toBeInTheDocument();
-    await waitFor(() => expect(pending[4]?.id).toBe("gauge-5"));
+    await waitFor(() => expect(pending[4]?.id).toBe("gauge-5"), { timeout: 5_000 });
     await act(async () => {
       pending[2].finish(conditionsResponse(99));
       pending[3].finish(conditionsResponse(88));
@@ -3055,5 +3061,153 @@ describe("measurement explorer", () => {
     openPanel("Stations");
     expect(screen.getByRole("searchbox")).toHaveValue("shardlow");
     expect(links()).toEqual(["Shardlow Flow"]);
+  });
+
+  describe("river conditions on a dense map", () => {
+    // The inventory and condition debounces take most of the default one-second wait.
+    const settle = { timeout: 5_000 };
+
+    function publishedGauge(id: string, longitude: number): OverviewItem {
+      const level = items.find(
+        ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+      )!;
+      return {
+        ...level,
+        measurement: {
+          ...level.measurement,
+          name: id,
+          measurementId: id,
+          stationId: id,
+          position: { latitude: 52.8, longitude, precisionMetres: 10 },
+        },
+      };
+    }
+
+    async function showConditions(gauges: OverviewItem[]) {
+      mapMock.zoom = 12;
+      mapMock.bounds = [-1.5, 52.5, -1, 53];
+      render(<MeasurementExplorer items={gauges} />);
+      await readyTrace();
+      openPanel("Layers");
+      fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+      return within(screen.getByRole("region", { name: "River map" }));
+    }
+
+    it("reads each gauge once when the area inventory arrives after the map settles", async () => {
+      let finishArea: (response: Response) => void = () => undefined;
+      const signals: (AbortSignal | null | undefined)[] = [];
+      const read = vi.fn<typeof fetch>().mockImplementation(async (_, init) => {
+        signals.push(init?.signal);
+        return conditionsResponse(1.3);
+      });
+      const area = vi.fn<typeof fetch>().mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishArea = resolve;
+          }),
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockImplementation((url, init) =>
+            String(url).startsWith("/api/discovery/area") ? area(url, init) : read(url, init),
+          ),
+      );
+      const map = await showConditions([publishedGauge("gauge-a", -1.3)]);
+      await waitFor(() => expect(area).toHaveBeenCalledTimes(1));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(read).not.toHaveBeenCalled();
+
+      const joined = providerStation("Joined gauge", -1.3001, true);
+      joined.measures[0].measurementId = "gauge-a";
+      await act(async () => finishArea(inventoryResponse([joined])));
+      expect(
+        await map.findByRole("button", { name: /^Joined gauge.*↑ Rising/ }, settle),
+      ).toBeVisible();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(signals[0]?.aborted).toBe(false);
+    });
+
+    it("still reads conditions when the area inventory is unavailable", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockImplementation(async (url) =>
+            String(url).startsWith("/api/discovery/area")
+              ? new Response(null, { status: 503 })
+              : conditionsResponse(1.3),
+          ),
+      );
+      const map = await showConditions([publishedGauge("gauge-a", -1.3)]);
+      expect(await map.findByRole("button", { name: /^gauge-a.*↑ Rising/ }, settle)).toBeVisible();
+    });
+
+    it("reuses recent reads after a pan, refreshes expired ones and never starts a trace", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const latest = {
+        kind: "instantaneous",
+        status: "available",
+        value: 1.3,
+        freshness: "unknown",
+        observedAt: new Date().toISOString(),
+      };
+      const responses: Record<string, unknown> = {
+        "gauge-a": { latest, summary: { status: "insufficient" } },
+        "gauge-b": {
+          latest: { ...latest, freshness: "fresh" },
+          summary: { status: "insufficient" },
+        },
+        "gauge-c": {
+          latest: { ...latest, status: "no_observations", value: null, observedAt: null },
+          summary: { status: "latest_unavailable" },
+        },
+      };
+      const reads: string[] = [];
+      const other: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>().mockImplementation(async (url) => {
+          if (String(url).startsWith("/api/discovery/area")) return inventoryResponse([]);
+          if (!String(url).endsWith("/summary")) {
+            other.push(String(url));
+            return historyResponse(url);
+          }
+          const id = String(url).split("/").at(-2)!;
+          reads.push(id);
+          return Response.json(responses[id]);
+        }),
+      );
+      const map = await showConditions([
+        publishedGauge("gauge-a", -1.4),
+        publishedGauge("gauge-b", -1.2),
+        publishedGauge("gauge-c", -1.02),
+      ]);
+      const labelled = async () => {
+        expect(
+          await map.findByRole("button", { name: /^gauge-a.*Freshness unknown/ }, settle),
+        ).toBeVisible();
+        expect(
+          await map.findByRole("button", { name: /^gauge-b.*Trend unavailable/ }, settle),
+        ).toBeVisible();
+        expect(
+          await map.findByRole("button", { name: /^gauge-c.*No readings yet/ }, settle),
+        ).toBeVisible();
+      };
+      await labelled();
+      expect(reads).toHaveLength(3);
+
+      moveArea([-1.51, 52.5, -1, 53]);
+      expect(map.queryByRole("button", { name: /^gauge-a.*Freshness/ })).not.toBeInTheDocument();
+      await labelled();
+      expect(reads).toHaveLength(3);
+
+      vi.setSystemTime(Date.now() + 61_000);
+      moveArea([-1.52, 52.5, -1, 53]);
+      await waitFor(() => expect(reads).toHaveLength(6), settle);
+      await labelled();
+      expect(other).toEqual([]);
+    });
   });
 });
