@@ -16,9 +16,9 @@ export async function changeMeasurement(action: CommunityAction, key: string) {
   return { saved: true };
 }
 
-/** Takes no arguments: only the session decides whose account is deleted. */
-export async function deleteMyAccount() {
-  const result = await deleteAccount();
+/** The session decides whose account is deleted. A different `shownTo` refuses it. */
+export async function deleteMyAccount(shownTo: string) {
+  const result = await deleteAccount(shownTo);
   // Data may be gone even though the account remains, so the page must not keep showing it.
   if ("error" in result) revalidatePath("/account");
   return result;
