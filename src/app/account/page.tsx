@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { PageMain } from "@/components/container";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/states";
-import { DeleteAccount, MeasurementAction } from "@/components/community";
+import { AccountSession, DeleteAccount, MeasurementAction } from "@/components/community";
 import { community, type Item } from "@/lib/community";
 import { measurementPath } from "@/lib/labels";
 
@@ -84,13 +84,13 @@ export default async function AccountPage() {
       {"error" in result ? (
         <ErrorState className="mt-6" title={result.error} />
       ) : (
-        <>
+        <AccountSession userId={result.userId}>
           <Group title="Following" mode="following" items={result.account.following} />
           <Group title="Collection requests" mode="requests" items={result.account.requests} />
           {result.account.review && (
             <Group title="Review requests" mode="review" items={result.account.review} />
           )}
-        </>
+        </AccountSession>
       )}
       <DeleteAccount />
     </PageMain>

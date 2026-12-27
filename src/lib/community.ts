@@ -32,6 +32,7 @@ const measurementsUnavailable = "Your measurements are unavailable.";
 const viewsUnavailable = "Your account’s views are unavailable.";
 // A service from before account views answers "invalid".
 const viewErrors = new Set("conflict name view duplicate limit full gone invalid".split(" "));
+const switched = "You’re now signed in to a different account. Refresh the page.";
 const signIn = "Sign in to continue.";
 
 /** `shownTo` is the account on screen. It can only refuse a call, after another tab changed account. */
@@ -48,19 +49,18 @@ export async function community(
 export async function community(
   action: CommunityAction | "list" | "delete",
   key?: string,
-): Promise<{ account: Account } | { error: string }>;
+): Promise<{ userId: string; account: Account } | { error: string }>;
 export async function community(
   action: CommunityAction | "list" | "delete" | ViewRequest["action"],
   key = "",
   view?: ViewCall,
-): Promise<{ account: Account } | ViewsResult> {
+): Promise<{ userId: string; account: Account } | ViewsResult> {
   const unavailable = view ? viewsUnavailable : measurementsUnavailable;
   if (!accountsEnabled()) return { error: unavailable };
   try {
     const { userId, actor } = await auth();
     if (!userId || actor) return { error: signIn };
-    if (view && view.shownTo !== userId)
-      return { error: "You’re now signed in to a different account. Refresh the page." };
+    if (view && view.shownTo !== userId) return { error: switched };
     let verified = false;
     if (action === "request" || action === "approve") {
       const user = await (await clerkClient()).users.getUser(userId);
@@ -110,7 +110,7 @@ export async function community(
       !(data.review === null || Array.isArray(data.review))
     )
       return { error: unavailable };
-    return { account: data };
+    return { userId, account: data };
   } catch {
     return { error: unavailable };
   }
@@ -119,13 +119,17 @@ export async function community(
 /**
  * Removes the signed-in person's follows and their link to requests, then their Clerk user. Nothing is cleared without a
  * recent sign-in check. The identity goes last because every retry needs it. Repeating any step is safe.
+ *
+ * The session alone decides whose account goes. `shownTo` is the account the person was looking at when they confirmed. It
+ * can only stop a deletion, when another tab has since signed in to a different account.
  */
-export async function deleteAccount() {
+export async function deleteAccount(shownTo: string) {
   if (!accountsEnabled()) return { error: measurementsUnavailable };
   let userId: string;
   try {
     const session = await auth();
     if (!session.userId || session.actor) return { error: signIn };
+    if (session.userId !== shownTo) return { error: switched };
     // Second factor when the person has one, otherwise first factor, within 10 minutes.
     if (!session.has({ reverification: "strict" })) return reverificationError("strict");
     userId = session.userId;

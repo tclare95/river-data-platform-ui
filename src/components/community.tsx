@@ -10,7 +10,16 @@ import {
 } from "@clerk/nextjs";
 import { isReverificationCancelledError } from "@clerk/nextjs/errors";
 import Link from "next/link";
-import { createContext, useContext, useId, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
 import type { CommunityAction } from "@/lib/community";
 import { Button } from "./button";
@@ -52,6 +61,23 @@ function SessionNav() {
         <Button>Sign in</Button>
       </SignInButton>
     </li>
+  );
+}
+
+/** Hides one account's data when another tab signs out or switches account. Clerk refreshes only the tab that did it. */
+export function AccountSession({ userId, children }: { userId: string; children: ReactNode }) {
+  const { userId: current, isLoaded } = useAuth();
+  const router = useRouter();
+  const changed = isLoaded && current !== userId;
+  useEffect(() => {
+    if (changed) router.refresh();
+  }, [changed, current, router]);
+  return changed ? (
+    <p role="status" className="mt-6">
+      Your account changed. Refresh the page.
+    </p>
+  ) : (
+    children
   );
 }
 
@@ -139,18 +165,21 @@ export function DeleteAccount() {
 }
 function SessionDelete() {
   const { userId, isLoaded } = useAuth();
+  // Keyed, so a confirmation opened for one account never carries over to the next.
+  return isLoaded && userId ? <Delete key={userId} userId={userId} /> : null;
+}
+function Delete({ userId }: { userId: string }) {
   const { signOut } = useClerk();
   const deleteVerified = useReverification(deleteMyAccount);
   const [step, setStep] = useState<"idle" | "confirm" | "cancelled">("idle");
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string>();
   const warning = useId();
-  if (!isLoaded || !userId) return null;
   const remove = () =>
     start(async () => {
       setMessage(undefined);
       try {
-        const result = await deleteVerified();
+        const result = await deleteVerified(userId);
         if (!("deleted" in result))
           return setMessage("error" in result ? result.error : unverified);
       } catch (error) {
