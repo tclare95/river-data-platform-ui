@@ -1135,6 +1135,15 @@ export function StationMap({
     container.current?.focus({ preventScroll: true });
   }
 
+  const upstreamRainfall =
+    discovery?.status === "result" && discovery.data.status === "available"
+      ? discovery.data
+      : undefined;
+  const tracedFromStation =
+    !!activeStation &&
+    trace?.point[0] === activeStation.position.longitude &&
+    trace.point[1] === activeStation.position.latitude;
+
   const panelButtons: { name: WorkspacePanel; label: string }[] = [
     { name: "stations", label: "Stations" },
     { name: "layers", label: "Layers" },
@@ -1280,18 +1289,42 @@ export function StationMap({
               onClose={dismissStation}
               comparisonAction={comparisonAction}
               summary={
-                rainfallPeriod ? (
-                  <RainfallMapDetails
-                    period={rainfallPeriod}
-                    view={rainfall}
-                    ids={selectedRainfallIds}
-                    emptyLabel={
-                      inventorySelectionRain?.rainfallMarker.availability === "discoverable"
-                        ? "No published rainfall data"
-                        : "Rainfall total unavailable"
-                    }
-                  />
-                ) : null
+                <>
+                  {rainfallPeriod ? (
+                    <RainfallMapDetails
+                      period={rainfallPeriod}
+                      view={rainfall}
+                      ids={selectedRainfallIds}
+                      emptyLabel={
+                        inventorySelectionRain?.rainfallMarker.availability === "discoverable"
+                          ? "No published rainfall data"
+                          : "Rainfall total unavailable"
+                      }
+                    />
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    {tracedFromStation && catchment && upstreamRainfall ? (
+                      <Button
+                        onClick={() => {
+                          panelFocus.current = true;
+                          setPanel("catchment");
+                        }}
+                      >
+                        Upstream rainfall
+                      </Button>
+                    ) : null}
+                    <Button
+                      onClick={() =>
+                        selectPoint([
+                          activeStation.position.longitude,
+                          activeStation.position.latitude,
+                        ])
+                      }
+                    >
+                      Trace upstream
+                    </Button>
+                  </div>
+                </>
               }
             >
               <p className="text-ink-muted">
@@ -1305,13 +1338,6 @@ export function StationMap({
                   </>
                 ) : null}
               </p>
-              <Button
-                onClick={() =>
-                  selectPoint([activeStation.position.longitude, activeStation.position.latitude])
-                }
-              >
-                Trace upstream
-              </Button>{" "}
               {gauges ? favouriteAction(activeStation.name, gauges) : null}
             </StationSelection>
           ) : stationMissing && !unavailable ? (
@@ -1468,7 +1494,7 @@ export function StationMap({
                 {trace ? (
                   <>
                     <label className="flex items-center gap-2 text-sm">
-                      Direction
+                      <span className="sr-only">Direction</span>
                       <select
                         className="min-h-10 rounded-md border border-line-input bg-surface px-2"
                         value={direction}
@@ -1492,6 +1518,20 @@ export function StationMap({
                   </>
                 ) : null}
               </div>
+              {catchment && discovery?.status === "loading" ? (
+                <p className="text-ink-muted">Finding upstream rainfall…</p>
+              ) : null}
+              {catchment && upstreamRainfall ? (
+                <CatchmentRain
+                  key={upstreamRainfall.catchment.id}
+                  result={upstreamRainfall}
+                  level={
+                    tracedFromStation
+                      ? measures.find((m) => m.measurement?.parameter === "level")?.measurement
+                      : undefined
+                  }
+                />
+              ) : null}
               <p className="flex flex-wrap gap-x-4 gap-y-1 text-ink-muted">
                 <span className="inline-flex items-center gap-1.5">
                   <span aria-hidden="true" className="size-3 rounded-full border-2 border-ink" />
@@ -1618,28 +1658,14 @@ export function StationMap({
                 </div>
               ) : null}
               {trace && catchment ? (
-                <>
-                  {discovery?.status === "result" && discovery.data.status === "available" ? (
-                    <CatchmentRain
-                      result={discovery.data}
-                      level={
-                        activeStation &&
-                        trace.point[0] === activeStation.position.longitude &&
-                        trace.point[1] === activeStation.position.latitude
-                          ? measures.find((m) => m.measurement?.parameter === "level")?.measurement
-                          : undefined
-                      }
-                    />
-                  ) : null}
-                  <CatchmentMeasurements
-                    discovery={discovery ?? { status: "loading" }}
-                    find={() => {
-                      if (upstreamResult) void findMeasurements(trace.point, upstreamResult);
-                    }}
-                    refreshTrace={() => selectPoint(trace.point)}
-                    comparisonAction={comparisonAction}
-                  />
-                </>
+                <CatchmentMeasurements
+                  discovery={discovery ?? { status: "loading" }}
+                  find={() => {
+                    if (upstreamResult) void findMeasurements(trace.point, upstreamResult);
+                  }}
+                  refreshTrace={() => selectPoint(trace.point)}
+                  comparisonAction={comparisonAction}
+                />
               ) : null}
             </>
           ) : null}
