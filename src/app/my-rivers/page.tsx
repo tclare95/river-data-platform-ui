@@ -25,7 +25,6 @@ export default async function MyRiversPage() {
             title={followed.title}
             action={
               // A document request, so a failed page is read again.
-              // eslint-disable-next-line @next/next/no-html-link-for-pages
               <a className="link" href="/my-rivers">
                 Retry
               </a>

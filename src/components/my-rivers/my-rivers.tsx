@@ -292,7 +292,15 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
       {waiting.length > 0 ? (
         <Names items={waiting} title={gauges.length > 0 ? "More gauges" : null} />
       ) : null}
-      {gone.length > 0 ? <Names items={gone} title="No published readings" /> : null}
+      {gone.length > 0 ? (
+        <Names
+          items={gone}
+          title="Unavailable"
+          note={(id) =>
+            id === null && device ? "Open the map for its status" : "No longer published"
+          }
+        />
+      ) : null}
       <SavedViews gauges={gauges} />
       <Attribution measurements={gauges.map(({ measurement }) => measurement)} />
     </>
@@ -300,7 +308,15 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
 }
 
 /** Gauges without a reading to show keep their name and link. */
-function Names({ items, title }: { items: readonly Listed[]; title: string | null }) {
+function Names({
+  items,
+  title,
+  note,
+}: {
+  items: readonly Listed[];
+  title: string | null;
+  note?: (id: string | null) => string;
+}) {
   return (
     <section aria-label={title ?? "Gauges"} className="mt-6">
       {title ? <h2 className="mb-2 text-lg font-semibold">{title}</h2> : null}
@@ -312,8 +328,9 @@ function Names({ items, title }: { items: readonly Listed[]; title: string | nul
                 {label}
               </Link>
             ) : (
-              label
+              <span className="font-semibold">{label}</span>
             )}
+            {note ? <p className="text-sm text-ink-muted">{note(id)}</p> : null}
           </li>
         ))}
       </ul>

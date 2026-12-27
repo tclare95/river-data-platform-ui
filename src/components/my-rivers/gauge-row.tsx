@@ -14,7 +14,6 @@ import type { PublicMeasurement } from "@/lib/rdp/public";
 export function recentChanges({ measurement, reading }: Gauge, now: number) {
   if (reading?.kind !== "instantaneous") return null;
   const interval = measurement.expectedIntervalSeconds * 1000;
-  // A reading newer than this clock is only possible through rounding between servers.
   return isRecentReading(reading, interval, now) ? reading.changes : null;
 }
 

@@ -219,12 +219,8 @@ function latest(measure: FixtureMeasure, now: number) {
 
 /** RDP's `latest?summary=true` item: no value is offered across a missing interval. */
 function summary(measure: FixtureMeasure, now: number) {
-  const {
-    periodStart: _,
-    periodEnd: __,
-    labelAgeSeconds: ___,
-    ...current
-  } = latest(measure, now) as Record<string, unknown>;
+  const current: Record<string, unknown> = latest(measure, now);
+  for (const field of ["periodStart", "periodEnd", "labelAgeSeconds"]) delete current[field];
   const last = newest(measure, now);
   const at = (t: number) =>
     last === null || t > last || measure.missing?.(t / QUARTER_HOUR)

@@ -81,10 +81,16 @@ export function parseSummaries(body: unknown, requested: readonly Measurement[])
     const measure = requested[index];
     if (row.measurementId !== measure.measurementId) fail();
     if (measure.kind === "instantaneous") {
-      const { errorCode: _, unit: __, ...latest } = parseInstantLatest(row, measure);
+      const latest = parseInstantLatest(row, measure);
       const changes = array(row.changes, CHANGE_HOURS.length).map(object);
       return {
-        ...latest,
+        kind: latest.kind,
+        measurementId: latest.measurementId,
+        status: latest.status,
+        observedAt: latest.observedAt,
+        value: latest.value,
+        quality: latest.quality,
+        freshness: latest.freshness,
         changes: CHANGE_HOURS.map((hours, slot) =>
           changes[slot]?.hours === hours
             ? { hours, change: nullable(finite)(changes[slot].change) }
