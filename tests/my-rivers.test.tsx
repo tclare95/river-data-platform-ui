@@ -59,8 +59,10 @@ const follow = (id: string) => ({
 
 let gauges: Gauge[];
 let missing: string[];
-const fetched = vi.fn(async (_url: string): Promise<Response> =>
-  Response.json({ gauges, missing, servedAt: NOW } satisfies GaugesResponse),
+const fetched = vi.fn(async (url: string): Promise<Response> =>
+  url.startsWith("/api/")
+    ? Response.json({ gauges, missing, servedAt: NOW } satisfies GaugesResponse)
+    : Response.error(),
 );
 // The order choice also lives for the session, so each test needs its own module.
 async function show(

@@ -15,7 +15,7 @@ export default async function MyRiversPage() {
   await connection();
   const followed = await loadFollowed();
   return (
-    <PageMain className="py-5 sm:py-10">
+    <PageMain className="pt-5! sm:pt-8!">
       <PageHeader title="My Rivers" />
       {getRdpMode() === "fixture" ? <FixtureNote className="mt-2" /> : null}
       {followed.source === "error" ? (

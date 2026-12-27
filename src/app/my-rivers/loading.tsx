@@ -4,7 +4,7 @@ import { LoadingState } from "@/components/states";
 
 export default function Loading() {
   return (
-    <PageMain className="py-5 sm:py-10">
+    <PageMain className="pt-5! sm:pt-8!">
       <PageHeader title="My Rivers" />
       <LoadingState label="Loading your gauges" className="mt-4" />
     </PageMain>
