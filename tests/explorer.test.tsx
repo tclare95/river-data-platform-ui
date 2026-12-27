@@ -2554,68 +2554,208 @@ describe("measurement explorer", () => {
     );
   });
 
-  it("shows rainfall and the selected river gauge history together after tracing", async () => {
-    addPublishedPositions();
-    const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
-    const response = await catchmentResults([[stone]]).json();
-    response.data.rainfall = {
-      unavailable: [],
-      status: "available",
-      end: "2026-11-19T12:00:00Z",
-      uncertain: 1,
-      unlocated: 2,
-      inventory: {
-        complete: false,
+  describe("upstream rainfall", () => {
+    let end = "";
+    beforeEach(() => {
+      end = "2026-11-19T12:00:00.0000000Z";
+    });
+    const hours = [6, 12, 24, 48, 72, 168];
+    /** One depth per gauge for every period. Null leaves a gap; undefined has only excluded readings. */
+    type Totals = (number | null | undefined)[];
+    function rainfall(ids: string[], totals: Totals, summary = true) {
+      const silent = totals.filter((total) => total === undefined).length;
+      const complete = totals.filter((total) => total != null).sort((a, b) => a - b);
+      const middle = Math.floor(complete.length / 2);
+      const highest = complete.at(-1) ?? null;
+      return {
+        status: "available",
+        end,
         uncertain: 1,
-        sites: [{ name: "Unmonitored site", provider: "environment-agency" }],
-        sources: [],
-      },
-      gauges: [
-        {
-          measurementId: stone.measurementId,
-          freshness: "stale",
-          windows: [
-            {
-              hours: 6,
-              totalMm: 0,
-              expected: 24,
-              eligible: 24,
-              absent: 0,
-              ineligible: 0,
-              convention: "unverified",
-            },
-            {
-              hours: 12,
-              totalMm: null,
-              expected: 48,
-              eligible: 47,
-              absent: 1,
-              ineligible: 0,
-              convention: "unverified",
-            },
-          ],
+        unlocated: 2,
+        unavailable: [],
+        inventory: {
+          complete: false,
+          uncertain: 1,
+          sites: [{ name: "Unmonitored site", provider: "environment-agency" }],
+          sources: [],
         },
-      ],
-      area: null,
-    };
-    const fetchView = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(catchmentTrace())
-      .mockResolvedValueOnce(Response.json(response))
-      .mockResolvedValueOnce(new Response(null, { status: 503 }));
-    vi.stubGlobal("fetch", fetchView);
-    render(<MeasurementExplorer items={items} />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Kegworth / }));
-    fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
-    const panel = within(await screen.findByRole("region", { name: "Catchment rainfall" }));
-    expect(panel.getByText("0 mm")).toBeVisible();
-    expect(panel.getByText(/1 missing/)).toBeVisible();
-    expect(panel.getByText(/stale/)).toBeVisible();
-    expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
-    fireEvent.click(panel.getByText(/Discoverable gauges/));
-    expect(panel.getByText(/Unmonitored site/)).toBeVisible();
-    expect(await panel.findByText("Level history unavailable")).toBeVisible();
-    expect(fetchView.mock.calls[2][0]).toContain("/history?from=2026-11-12");
+        area: null,
+        gauges: ids.map((measurementId, index) => ({
+          measurementId,
+          freshness: totals[index] === null ? "stale" : "fresh",
+          latestLabel: "2026-11-19T11:00:00.0000000Z",
+          windows: hours.map((h) => ({
+            hours: h,
+            expected: h * 4,
+            eligible: totals[index] === undefined ? 0 : totals[index] === null ? h * 4 - 1 : h * 4,
+            absent: totals[index] === null ? 1 : 0,
+            ineligible: totals[index] === undefined ? h * 4 : 0,
+            totalMm: totals[index] ?? null,
+            convention: "unverified",
+          })),
+        })),
+        gaugeSummary: summary
+          ? {
+              eligibleGauges: ids.length,
+              unavailableGauges: 0,
+              windows: hours.map((h) => ({
+                hours: h,
+                from: new Date(Date.parse(end) - h * 3_600_000).toISOString(),
+                to: end,
+                reportingGauges: complete.length,
+                partialGauges: ids.length - complete.length - silent,
+                silentGauges: silent,
+                completeness: 0.999,
+                fractionWithin10Km: 0.31,
+                medianMm:
+                  complete.length < 2
+                    ? null
+                    : complete.length % 2
+                      ? complete[middle]
+                      : (complete[middle - 1] + complete[middle]) / 2,
+                minMm: complete[0] ?? null,
+                maxMm: highest,
+                wettestMeasurementIds:
+                  complete.length > 1 && highest
+                    ? ids.filter((_, index) => totals[index] === highest)
+                    : [],
+              })),
+            }
+          : undefined,
+      };
+    }
+
+    async function trace(totals: Totals, summary = true) {
+      addPublishedPositions();
+      const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
+      const rain = totals.map((_, index) => ({
+        ...stone,
+        measurementId: index ? `ea-rain-${index}` : stone.measurementId,
+        stationId: index ? `ea-rain-${index}` : stone.stationId,
+        name: index ? `Rain ${index}` : stone.name,
+      }));
+      const response = await catchmentResults(rain.map((m) => [m])).json();
+      response.data.rainfall = rainfall(
+        rain.map((m) => m.measurementId),
+        totals,
+        summary,
+      );
+      const fetchView = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(catchmentTrace())
+        .mockResolvedValueOnce(Response.json(response))
+        .mockResolvedValue(new Response(null, { status: 503 }));
+      vi.stubGlobal("fetch", fetchView);
+      render(<MeasurementExplorer items={items} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Kegworth / }));
+      expect(fetchView).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
+      const region = await screen.findByRole("region", { name: "Upstream rainfall" });
+      return { fetchView, region, panel: within(region) };
+    }
+    const figure = (region: HTMLElement, label: string) =>
+      [...region.querySelectorAll("dt")].find((dt) => dt.textContent === label)?.nextSibling
+        ?.textContent;
+
+    it.each([
+      ["summer time", "2026-07-01T23:00:00.0000000Z", "1 Jul, 00:00 to 2 Jul, 00:00"],
+      ["the clocks going back", "2026-10-25T12:00:00.0000000Z", "24 Oct, 13:00 to 25 Oct, 12:00"],
+    ])("shows the window in UK time across %s", async (_, to, text) => {
+      end = to;
+      const { panel } = await trace([1, 2]);
+      expect(panel.getByText(text)).toBeVisible();
+    });
+
+    it("puts the window and gauge figures first, with each gauge and the level history below", async () => {
+      const { fetchView, region, panel } = await trace([0, 4.2, 7.8, 2, null]);
+      expect(panel.getByText("18 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
+      expect(figure(region, "Gauges reported")).toBe("4 of 5");
+      expect(figure(region, "Gauge median")).toBe("3.1 mm");
+      expect(figure(region, "Range")).toBe("0 to 7.8 mm");
+      expect(figure(region, "Wettest gauge")).toBe("Rain 2");
+      expect(panel.getByText(/1 partial\. 99% of expected readings usable/)).toBeVisible();
+      const rows = within(panel.getByRole("table")).getAllByRole("row").slice(1);
+      expect(rows.map((row) => row.querySelector("td")?.textContent)).toEqual([
+        "7.8 mm",
+        "4.2 mm",
+        "2 mm",
+        "0 mm",
+        "Partial",
+      ]);
+      expect(rows[4]).toHaveTextContent("95/96 · 1 missing");
+      expect(rows[4]).toHaveTextContent("Stale · last 19 Nov, 11:00");
+      expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
+      fireEvent.click(panel.getByText(/Discoverable gauges/));
+      expect(panel.getByText(/Unmonitored site/)).toBeVisible();
+      expect(await panel.findByText("Level history unavailable")).toBeVisible();
+      expect(fetchView.mock.calls[2][0]).toContain("/history?from=2026-11-12");
+
+      await userEvent.selectOptions(
+        panel.getByRole("combobox", { name: "Rainfall period" }),
+        "7 days",
+      );
+      expect(panel.getByText("12 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
+      expect(fetchView).toHaveBeenCalledTimes(3);
+    });
+
+    it("gives one gauge's total without a median", async () => {
+      const { region } = await trace([4.2, null]);
+      expect(figure(region, "Gauges reported")).toBe("1 of 2");
+      expect(figure(region, "Gauge total")).toBe("4.2 mm");
+      expect(figure(region, "Gauge median")).toBeUndefined();
+      expect(figure(region, "Wettest gauge")).toBeUndefined();
+    });
+
+    it("shows counts and no figures when no gauge has a complete total", async () => {
+      const none = await trace([null]);
+      expect(figure(none.region, "Gauges reported")).toBe("0 of 1");
+      expect(figure(none.region, "Range")).toBeUndefined();
+      expect(none.region).not.toHaveTextContent(/\b0 mm/);
+    });
+
+    it("does not describe a silent gauge as stopped", async () => {
+      const { region, panel } = await trace([4.2, 1, undefined]);
+      expect(figure(region, "Gauges reported")).toBe("2 of 3");
+      expect(panel.getByText(/^1 with no usable readings\./)).toBeVisible();
+      const row = within(panel.getByRole("table")).getAllByRole("row")[3];
+      expect(row).toHaveTextContent("No usable readings");
+      expect(row).toHaveTextContent("0/96 · 96 excluded");
+      expect(row).not.toHaveTextContent(/Stale|No recent/);
+    });
+
+    it("names no wettest gauge when every gauge is dry", async () => {
+      const { region } = await trace([0, 0]);
+      expect(figure(region, "Range")).toBe("0 mm");
+      expect(figure(region, "Wettest gauge")).toBeUndefined();
+    });
+
+    it("keeps individual gauges with a read service that has no summary", async () => {
+      const { region, panel } = await trace([4.2, 1], false);
+      expect(panel.getByText("18 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
+      expect(region.querySelector("dl")).toBeNull();
+      expect(panel.getByRole("cell", { name: "4.2 mm" })).toBeVisible();
+    });
+
+    it("returns to the rainfall from the traced station without another trace", async () => {
+      const { fetchView } = await trace([4.2, 1]);
+      await waitFor(() => expect(fetchView).toHaveBeenCalledTimes(3));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Catchment" }));
+      const open = screen.getByRole("button", { name: "Upstream rainfall" });
+      open.focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("region", { name: "Upstream rainfall" })).toBeVisible();
+      expect(screen.getByRole("region", { name: "Catchment" })).toHaveFocus();
+      expect(fetchView.mock.calls.filter(([url]) => String(url).includes("/river/"))).toHaveLength(
+        2,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /^Shardlow / }));
+      expect(screen.queryByRole("button", { name: "Upstream rainfall" })).toBeNull();
+      expect(fetchView.mock.calls.filter(([url]) => String(url).includes("/river/"))).toHaveLength(
+        2,
+      );
+    });
   });
 
   it("reopens the trace panel on Back after clearing a station's catchment", async () => {

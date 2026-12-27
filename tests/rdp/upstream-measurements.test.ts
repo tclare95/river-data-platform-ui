@@ -228,6 +228,94 @@ describe("upstream measurements application route", () => {
     expect((await GET(request())).status).toBe(503);
   });
 
+  it("passes on a consistent gauge summary and rejects one that contradicts its gauges", async () => {
+    const hours = [6, 12, 24, 48, 72, 168];
+    const summary = {
+      eligibleGauges: 1,
+      unavailableGauges: 0,
+      windows: hours.map((h) => ({
+        hours: h,
+        from: new Date(Date.parse(at) - h * 3_600_000).toISOString(),
+        to: at,
+        reportingGauges: 1,
+        partialGauges: 0,
+        silentGauges: 0,
+        completeness: 1,
+        fractionWithin10Km: null,
+        medianMm: null,
+        minMm: 1.2,
+        maxMm: 1.2,
+        wettestMeasurementIds: [],
+        convention: "unverified",
+        later: "ignored",
+      })),
+    };
+    const body = (gaugeSummary?: unknown) => ({
+      ...available(),
+      rainfall: {
+        status: "available",
+        end: at,
+        uncertain: 0,
+        unlocated: 0,
+        area: null,
+        inventory: null,
+        gaugeSummary,
+        gauges: [
+          {
+            measurementId: "ea-example-rain",
+            freshness: "fresh",
+            latestLabel: at,
+            windows: hours.map((h) => ({
+              hours: h,
+              expected: h * 4,
+              eligible: h * 4,
+              absent: 0,
+              ineligible: 0,
+              totalMm: 1.2,
+              convention: "unverified",
+            })),
+          },
+        ],
+      },
+    });
+    stub(body(summary));
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    const { rainfall } = (await response.json()).data;
+    expect(rainfall.gaugeSummary.windows[0]).toMatchObject({
+      to: at,
+      reportingGauges: 1,
+      medianMm: null,
+      maxMm: 1.2,
+      fractionWithin10Km: null,
+    });
+    expect(rainfall.gaugeSummary.windows[0]).not.toHaveProperty("later");
+
+    stub(body());
+    const older = await GET(request());
+    expect(older.status).toBe(200);
+    expect((await older.json()).data.rainfall).not.toHaveProperty("gaugeSummary");
+
+    for (const change of [
+      { reportingGauges: 2 },
+      { silentGauges: 1 },
+      { medianMm: 1.2 },
+      { maxMm: null },
+      { wettestMeasurementIds: ["ea-other"] },
+      { completeness: 1.1 },
+      { to: summary.windows[0].from },
+      { wettestMeasurementIds: null },
+    ]) {
+      const windows = [{ ...summary.windows[0], ...change }, ...summary.windows.slice(1)];
+      stub(body({ ...summary, windows }));
+      const response = await GET(request());
+      expect(response.status, JSON.stringify(change)).toBe(200);
+      const { rainfall } = (await response.json()).data;
+      expect(rainfall, JSON.stringify(change)).not.toHaveProperty("gaugeSummary");
+      expect(rainfall.gauges).toHaveLength(1);
+    }
+  });
+
   it("projects all 500 measurements allowed by managed publication", async () => {
     const body = available();
     const ids = Array.from({ length: 500 }, (_, index) => `ea-example-level-${index}`);
