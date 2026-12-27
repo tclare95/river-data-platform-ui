@@ -3,8 +3,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "./button";
 import { MAX_QUERY_LENGTH } from "@/lib/discovery";
-import type { InventoryStation } from "@/lib/inventory";
-import { searchRank, searchText, searchWords } from "@/lib/station-search";
+import { searchedProviders, type InventoryStation } from "@/lib/inventory";
+import { SEARCH_MAX_WORDS, searchRank, searchText, searchWords } from "@/lib/station-search";
 import { classifyStation, stationAvailability } from "@/lib/station-markers";
 import { useNationalSearch, type NationalSearch } from "./national-search";
 import type { InventoryView } from "./inventory-map";
@@ -99,10 +99,7 @@ function providerScope(inventory: InventoryView) {
     case "ready": {
       const { coverage, truncated } = inventory.data;
       // Attribution marks the providers whose stations the area response can include.
-      const searched = coverage
-        .filter(
-          ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
-        )
+      const searched = searchedProviders(coverage)
         .map(({ label }) => label)
         .join(" and ");
       if (!searched) return "Provider stations unavailable";
@@ -133,19 +130,19 @@ const PROVIDER_PLACES: Readonly<Record<string, string>> = {
 function nationalScope(search: NationalSearch, inventory: InventoryView, term: string) {
   switch (search.status) {
     case "idle":
-      return term ? "Keep typing to search all stations" : undefined;
+      if (!term) return undefined;
+      return searchWords(term).length > SEARCH_MAX_WORDS
+        ? "Use fewer words to search all stations"
+        : "Keep typing to search all stations";
     case "loading":
-      return "Searching all stations…";
+      return undefined;
     case "unavailable":
       return "Could not search all stations";
     case "unsupported":
       return providerScope(inventory);
     case "ready": {
       const { coverage, unpositioned } = search.data;
-      const searched = coverage.filter(
-        ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
-      );
-      if (!searched.length) return "Provider stations unavailable";
+      const searched = searchedProviders(coverage);
       const providers = searched.map(({ label, status, lastVerifiedAt }) =>
         status === "stale" && lastVerifiedAt
           ? `${label} stations as of ${dateFormat.format(new Date(lastVerifiedAt))}`
@@ -157,7 +154,8 @@ function nationalScope(search: NationalSearch, inventory: InventoryView, term: s
       return [
         `Searched ${providers.join(" and ")}`,
         missing.length > 0 && `Not searched: ${missing.join(", ")}`,
-        unpositioned && `${unpositioned} more without a map position`,
+        // A reused answer counted the matches of a broader query.
+        search.exact && unpositioned && `${unpositioned} more without a map position`,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -182,13 +180,18 @@ export function MapStationSearch({
   // Held by key so that an inventory refresh cannot move the highlight to another gauge.
   const [activeKey, setActiveKey] = useState<string>();
   const area = inventory.status === "ready" ? inventory.data.stations : EMPTY_INVENTORY;
-  const { search: national, retry } = useNationalSearch(open ? query : "");
+  const {
+    search: national,
+    stations: remembered,
+    first,
+    retry,
+  } = useNationalSearch(open ? query : "");
   const found = national.status === "ready" ? national.data : undefined;
   const stations = useMemo(() => {
     const loaded = new Set(area.map(({ key }) => key));
-    const others = found?.stations.filter(({ key }) => !loaded.has(key)) ?? [];
+    const others = remembered.filter(({ key }) => !loaded.has(key));
     return searchStations(published, others.length ? [...area, ...others] : area);
-  }, [published, area, found]);
+  }, [published, area, remembered]);
   const term = searchText(query);
   const matches = useMemo(() => {
     if (!term) return [];
@@ -279,7 +282,11 @@ export function MapStationSearch({
         onSubmit={(event) => {
           event.preventDefault();
           // A highlighted gauge that a refresh removed must not be replaced by another one.
-          const only = activeKey === undefined && matches.length === 1 ? results[0] : undefined;
+          // Until the search settles, a lone match may not stay the only one.
+          const only =
+            activeKey === undefined && national.status !== "loading" && matches.length === 1
+              ? results[0]
+              : undefined;
           const choice = results[active] ?? only;
           if (choice) choose(choice);
         }}
@@ -329,6 +336,14 @@ export function MapStationSearch({
             .filter(Boolean)
             .join(" · ")}
         </p>
+        {national.status === "loading" && (
+          <p aria-hidden className="px-1 pb-1.5 text-ink-muted">
+            Searching all stations…
+          </p>
+        )}
+        <span aria-live="polite" className="sr-only">
+          {national.status === "loading" && first && "Searching all stations"}
+        </span>
         {national.status === "unavailable" && (
           <Button
             onClick={() => {

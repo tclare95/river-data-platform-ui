@@ -1227,7 +1227,9 @@ describe("measurement explorer", () => {
     await user.type(input, "da");
     expect(search.getByRole("status")).toHaveTextContent("Keep typing to search all stations");
     await user.type(input, "rt at austin");
-    expect(search.getByRole("status")).toHaveTextContent(/^Searching all stations…$/);
+    expect(search.getByText("Searching all stations…")).toBeVisible();
+    expect(search.getByText("Searching all stations")).toHaveAttribute("aria-live", "polite");
+    expect(search.getByRole("status")).toHaveTextContent(/^$/);
     const option = await search.findByRole("option", {
       name: /Austins Bridge.*No published data.*River Dart.*46122/,
     });
@@ -1261,7 +1263,10 @@ describe("measurement explorer", () => {
     const { search, input } = await openSearch();
     await user.type(input, "river trent");
     expect(search.getByRole("option", { name: /Shardlow.*Published/ })).toBeVisible();
-    expect(search.getByRole("status")).toHaveTextContent("1 matching gauge · Searching all");
+    expect(search.getByRole("status")).toHaveTextContent(/^1 matching gauge$/);
+    // The lone local match is not chosen until the search settles, unless it is highlighted.
+    await user.keyboard("{Enter}");
+    expect(mapMock.jumpTo).not.toHaveBeenCalled();
     await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(searchRequests()).toEqual(["trent"]));
     const linked = { ...providerStation("Shardlow", -1.33, true), key: "environment-agency:4007" };
@@ -1290,10 +1295,11 @@ describe("measurement explorer", () => {
     const signals: (AbortSignal | null | undefined)[] = [];
     nationalStations((query) =>
       query === "dar"
-        ? nationalResponse([
-            faraway("Darwen", "1", "River Darwen"),
-            faraway("Dartford", "2", "River Cray"),
-          ])
+        ? nationalResponse(
+            [faraway("Darwen", "1", "River Darwen"), faraway("Dartford", "2", "River Cray")],
+            2,
+            { unpositioned: 3 },
+          )
         : new Promise(() => undefined),
     );
     const user = userEvent.setup();
@@ -1301,10 +1307,11 @@ describe("measurement explorer", () => {
     const { search, input } = await openSearch();
     await user.type(input, "dar");
     await waitFor(() => expect(search.getAllByRole("option")).toHaveLength(2));
+    expect(search.getByRole("status")).toHaveTextContent("3 more without a map position");
     await user.type(input, "tf");
-    await waitFor(() =>
-      expect(search.getByRole("status")).toHaveTextContent("1 matching gauge · Searched"),
-    );
+    expect(search.getByRole("status")).toHaveTextContent("1 matching gauge · Searched");
+    // Those three matched "dar", not necessarily "dartf".
+    expect(search.getByRole("status")).not.toHaveTextContent("without a map position");
     expect(searchRequests()).toEqual(["dar"]);
 
     await user.clear(input);
@@ -1313,6 +1320,66 @@ describe("measurement explorer", () => {
     signals.push(vi.mocked(fetch).mock.lastCall?.[1]?.signal);
     await user.type(input, "x");
     expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it("keeps earlier matches while a new search runs and announces only the first", async () => {
+    addPublishedPositions();
+    nationalStations((query) =>
+      query === "dart"
+        ? nationalResponse([faraway("Dartford", "2", "River Cray")], 70)
+        : new Promise(() => undefined),
+    );
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "dart");
+    await search.findByRole("option", { name: /Dartford/ });
+    await user.type(input, "f");
+    expect(search.getByRole("option", { name: /Dartford/ })).toBeVisible();
+    expect(search.getByText("Searching all stations…")).toBeVisible();
+    expect(search.queryByText("Searching all stations")).not.toBeInTheDocument();
+  });
+
+  it("asks for fewer words rather than more typing when a query has too many", async () => {
+    addPublishedPositions();
+    nationalStations(() => nationalResponse([]));
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "a b c d e f g h i");
+    expect(search.getByRole("status")).toHaveTextContent(/^Use fewer words to search all/);
+  });
+
+  it("does not reuse an answer a provider failed in, and offers Retry when none was searched", async () => {
+    addPublishedPositions();
+    const provider = (providerId: string, status: "fresh" | "failed") => ({
+      providerId,
+      label: providerId,
+      status,
+      lastVerifiedAt: null,
+      unpositioned: null,
+      measureDetailPartial: false,
+      attribution: "Contains public data.",
+    });
+    nationalStations((query) =>
+      nationalResponse([], 0, {
+        coverage: [
+          provider("environment-agency", query === "zzzz" ? "failed" : "fresh"),
+          provider("natural-resources-wales", "failed"),
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "zzz");
+    await waitFor(() =>
+      expect(search.getByRole("status")).toHaveTextContent("Not searched: Wales"),
+    );
+    await user.type(input, "z");
+    expect(await search.findByRole("button", { name: "Retry" })).toBeVisible();
+    expect(searchRequests()).toEqual(["zzz", "zzzz"]);
+    expect(search.getByRole("status")).toHaveTextContent(/^Could not search all stations$/);
   });
 
   it("reports failure, retries and says how old or incomplete the search is", async () => {

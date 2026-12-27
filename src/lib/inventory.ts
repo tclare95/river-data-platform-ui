@@ -73,6 +73,13 @@ export type InventorySearch = {
   unpositioned: number;
 };
 
+/** The displayed providers whose stations an answer can include. */
+export function searchedProviders(coverage: readonly InventoryCoverage[]) {
+  return coverage.filter(
+    ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
+  );
+}
+
 export type InventoryArea = {
   stations: InventoryStation[];
   coverage: InventoryCoverage[];

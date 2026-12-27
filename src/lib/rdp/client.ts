@@ -268,6 +268,15 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     summaries(() => limitSlowReads(run, signal), signal);
   const limitLocates: typeof limit = (run, signal) =>
     locates(() => limitSlowReads(run, signal), signal);
+  // Visitors can type any query, so search gets only part of the shared budget and is shed beyond it.
+  const limitSearches = createLimiter({
+    maxConcurrent: 2,
+    maxQueued: 4,
+    maxWaitMs: 2_000,
+    ratePerSecond: 1.5,
+    burst: 3,
+    now,
+  });
   const log =
     options.log ??
     ((event) => {
@@ -357,6 +366,7 @@ export function createRdpClient(options: ClientOptions): RdpClient {
           signal,
         },
         parseInventorySearch,
+        limitSearches,
       );
     } catch (error) {
       // A read service without search refuses `q` as an unknown parameter; one with it uses INVALID_SEARCH.

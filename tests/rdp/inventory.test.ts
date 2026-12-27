@@ -265,6 +265,21 @@ describe("national station search", () => {
     expect(await response.json()).toEqual({ error: { code } });
   });
 
+  it("sheds excess searches without spending the budget other reads share", async () => {
+    const transport = vi.fn<RdpTransport>(({ query }) =>
+      "q" in query ? new Promise(() => undefined) : Promise.resolve(page("area")),
+    );
+    const rdp = client(transport);
+    const searches = Array.from({ length: 12 }, (_, i) => rdp.searchInventory(`trent${i}`));
+    const shed = Promise.any(
+      searches.slice(6).map((search) => search.catch((error: RdpError) => error.code)),
+    );
+    await expect(shed).resolves.toBe("THROTTLED");
+    await expect(rdp.discoverArea(bbox)).resolves.toMatchObject({ truncated: false });
+    expect(transport.mock.calls.filter(([{ query }]) => "q" in query)).toHaveLength(2);
+    searches.forEach((search) => search.catch(() => undefined));
+  });
+
   it("does not cache an answer that is missing a provider that failed", async () => {
     const [ea, nrw] = page("first").coverage;
     vi.mocked(getRdpClient).mockReturnValue(
