@@ -1,6 +1,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { type InventoryBounds, type InventoryCoverage, type InventoryStation } from "../inventory";
+import {
+  INVENTORY_BOUNDS,
+  type InventoryBounds,
+  type InventoryCoverage,
+  type InventorySearch,
+  type InventoryStation,
+} from "../inventory";
+import { SEARCH_RESULTS } from "../station-search";
 import { epochMs, isMeasurementId } from "./contract";
 import { RdpError } from "./errors";
 import { PUBLIC_SOURCES } from "./public";
@@ -84,9 +91,48 @@ export function parseInventoryPage(body: unknown, bounds: InventoryBounds) {
     invalid();
 
   const coverage = page.coverage.map(coverageRow);
-  const [west, south, east, north] = bounds;
+  const stations = stationRows(page.stations, coverage, bounds, "within_bounding_box");
+  return { stations, coverage, continuation: page.continuation };
+}
+
+const count = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Number(value) >= 0;
+
+export function parseInventorySearch(body: unknown): InventorySearch {
+  const page = record(body);
+  if (
+    page.mode !== "search" ||
+    page.view !== "consumer" ||
+    page.complete !== false ||
+    page.continuation !== null ||
+    !Array.isArray(page.stations) ||
+    page.stations.length > SEARCH_RESULTS ||
+    !count(page.matched) ||
+    page.matched < page.stations.length ||
+    !Array.isArray(page.coverage) ||
+    page.coverage.length === 0
+  )
+    invalid();
+  const { unpositioned } = record(page.counts);
+  if (!count(unpositioned)) invalid();
+  const coverage = page.coverage.map(coverageRow);
+  return {
+    stations: stationRows(page.stations, coverage, [...INVENTORY_BOUNDS], "text_match"),
+    coverage,
+    matched: page.matched,
+    complete: page.matched === page.stations.length,
+    unpositioned,
+  };
+}
+
+function stationRows(
+  rows: readonly unknown[],
+  coverage: readonly InventoryCoverage[],
+  [west, south, east, north]: InventoryBounds,
+  relationship: "within_bounding_box" | "text_match",
+) {
   const stations: InventoryStation[] = [];
-  for (const input of page.stations) {
+  for (const input of rows) {
     const row = record(input);
     const provider = text(row.providerId) ?? invalid();
     if (!publicSource(provider)) continue;
@@ -101,7 +147,7 @@ export function parseInventoryPage(body: unknown, bounds: InventoryBounds) {
     const { longitude, latitude, precisionMetres, status, crs } = record(row.location);
     if (
       !key.startsWith(provider + ":") ||
-      row.relationship !== "within_bounding_box" ||
+      row.relationship !== relationship ||
       status !== "verified" ||
       crs !== "EPSG:4326" ||
       typeof longitude !== "number" ||
@@ -155,5 +201,5 @@ export function parseInventoryPage(body: unknown, bounds: InventoryBounds) {
       measures: [...measures.values()],
     });
   }
-  return { stations, coverage, continuation: page.continuation };
+  return stations;
 }

@@ -1,4 +1,4 @@
-const INVENTORY_BOUNDS = [-8.8, 49.8, 2, 61] as const;
+export const INVENTORY_BOUNDS = [-8.8, 49.8, 2, 61] as const;
 const MAX_SPAN = 2.5;
 
 export type InventoryBounds = [west: number, south: number, east: number, north: number];
@@ -60,6 +60,17 @@ export type InventoryCoverage = {
   unpositioned: number | null;
   measureDetailPartial: boolean;
   attribution?: string;
+};
+
+export type InventorySearch = {
+  stations: InventoryStation[];
+  coverage: InventoryCoverage[];
+  /** Stations that matched, which can exceed those returned. */
+  matched: number;
+  /** Every match is in `stations`. */
+  complete: boolean;
+  /** Matching stations left out because they have no verified position. */
+  unpositioned: number;
 };
 
 export type InventoryArea = {
