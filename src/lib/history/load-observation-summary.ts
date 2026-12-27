@@ -1,7 +1,7 @@
 import "server-only";
 import {
+  hasCurrentChanges,
   HOUR_MS,
-  isRecentReading,
   summarizeObservations,
   summaryTolerance,
   type ObservationSummary,
@@ -23,9 +23,8 @@ export async function loadObservationSummary(
     return { status: "latest_unavailable" };
   }
   const interval = measurement.expectedIntervalSeconds * 1000;
-  if (!isRecentReading(latest, interval, Date.now())) return { status: "not_recent" };
-
   const { observedAt, value } = latest;
+  if (!hasCurrentChanges(latest, Date.now())) return { status: "not_recent", observedAt };
   const end = epochMs(observedAt);
   try {
     const page = await getRdpClient().getHistory(measurement.measurementId, {
@@ -33,7 +32,7 @@ export async function loadObservationSummary(
       to: new Date(end + 1).toISOString(),
       limit: 1500,
     });
-    if (!isRecentReading(latest, interval, Date.now())) return { status: "not_recent" };
+    if (!hasCurrentChanges(latest, Date.now())) return { status: "not_recent", observedAt };
     if (page.kind !== "instantaneous" || page.nextCursor !== null) {
       return { status: "history_unavailable" };
     }

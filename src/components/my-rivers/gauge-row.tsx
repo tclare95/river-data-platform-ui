@@ -1,20 +1,20 @@
 import Link from "next/link";
 import { FRESHNESS_LABEL, NO_DEPTH, Time } from "@/components/latest-reading";
 import { Sparkline } from "@/components/my-rivers/sparkline";
-import { compareHref } from "@/lib/compare";
-import { formatNumber, formatPeriod } from "@/lib/format";
-import { isRecentReading } from "@/lib/history/observation-summary";
+import { compareHref, COMPARE_SLOTS, needsMoreCompareAxes } from "@/lib/compare";
+import { formatClock, formatNumber, formatPeriod } from "@/lib/format";
+import { hasCurrentChanges } from "@/lib/history/observation-summary";
 import { measurementPath, parameterLabel, qualityLabel } from "@/lib/labels";
 import { mapSelectionParams, type MapContext } from "@/lib/map-context";
 import type { Gauge } from "@/lib/my-rivers";
 import { freshnessAt, type InstantReading, type RainReading } from "@/lib/rdp/gauge-reading";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
-/** The gauge page's rule: changes are measured from the newest reading, so an old one has no recent change. */
-export function recentChanges({ measurement, reading }: Gauge, now: number) {
-  if (reading?.kind !== "instantaneous") return null;
-  const interval = measurement.expectedIntervalSeconds * 1000;
-  return isRecentReading(reading, interval, now) ? reading.changes : null;
+/** The gauge page's rule: changes end at the newest reading, and are hidden once it is three hours old. */
+export function shownChanges({ reading }: Gauge, now: number) {
+  return reading?.kind === "instantaneous" && hasCurrentChanges(reading, now)
+    ? reading.changes
+    : null;
 }
 
 function mapHref(context: MapContext) {
@@ -34,39 +34,44 @@ function InstantValues({
   now: number;
 }) {
   const { measurement } = gauge;
-  const changes = recentChanges(gauge, now);
-  const recent =
-    freshnessAt(reading, measurement.expectedIntervalSeconds, now) === "fresh" &&
-    reading.status === "available";
+  const changes = shownChanges(gauge, now);
+  const old = !hasCurrentChanges(reading, now);
   // As on the gauge page: a change in level is metres, whatever the datum.
   const unit = measurement.parameter === "level" ? "m" : measurement.unit;
+  if (reading.value === null || reading.observedAt === null) return null;
   return (
     <>
-      {reading.value !== null && reading.observedAt !== null ? (
-        <Headline
-          value={formatNumber(reading.value, measurement.unit)}
-          when={<Time value={reading.observedAt} />}
-          gauge={gauge}
-          now={now}
-        />
-      ) : null}
+      <Headline
+        value={formatNumber(reading.value, measurement.unit)}
+        when={
+          <>
+            {old ? "Last reading " : null}
+            <Time value={reading.observedAt} />
+          </>
+        }
+        gauge={gauge}
+        now={now}
+      />
       {changes ? (
-        <dl className="mt-1 flex flex-wrap gap-x-4 text-sm tabular-nums">
-          {changes.map(({ hours, change }) => (
-            <div key={hours} className="flex gap-1.5">
-              <dt className="text-ink-muted">{hours} h</dt>
-              <dd className={change === null ? "text-ink-muted" : "font-medium"}>
-                {change === null
-                  ? "Unavailable"
-                  : formatNumber(change, unit, { signDisplay: "exceptZero" })}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p className="mt-1 text-sm text-ink-muted">
-          {recent ? "Recent change unavailable" : "No recent reading"}
-        </p>
+        <div className="mt-1 flex flex-wrap gap-x-4 text-sm tabular-nums">
+          {freshnessAt(reading, measurement.expectedIntervalSeconds, now) === "stale" ? (
+            <p className="text-ink-muted">Change to {formatClock(reading.observedAt)}</p>
+          ) : null}
+          <dl className="flex flex-wrap gap-x-4">
+            {changes.map(({ hours, change }) => (
+              <div key={hours} className="flex gap-1.5">
+                <dt className="text-ink-muted">{hours} h</dt>
+                <dd className={change === null ? "text-ink-muted" : "font-medium"}>
+                  {change === null
+                    ? "Unavailable"
+                    : formatNumber(change, unit, { signDisplay: "exceptZero" })}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : old ? null : (
+        <p className="mt-1 text-sm text-ink-muted">Recent change unavailable</p>
       )}
     </>
   );
@@ -138,9 +143,16 @@ function Headline({
 
 const linkClass = "link inline-flex min-h-10 items-center";
 
-function Links({ measurement }: { measurement: PublicMeasurement }) {
-  const { measurementId, stationId, name, parameter, position } = measurement;
-  const of = `${name} ${parameterLabel(parameter).toLowerCase()}`;
+function Links({ measurements }: { measurements: readonly PublicMeasurement[] }) {
+  const { stationId, name, position } = measurements[0];
+  const of =
+    measurements.length > 1
+      ? name
+      : `${name} ${parameterLabel(measurements[0].parameter).toLowerCase()}`;
+  const compared =
+    measurements.length > COMPARE_SLOTS.length || needsMoreCompareAxes(measurements)
+      ? measurements.slice(0, 1)
+      : measurements;
   return (
     <p className="flex flex-wrap gap-x-4 text-sm">
       <Link
@@ -153,13 +165,13 @@ function Links({ measurement }: { measurement: PublicMeasurement }) {
       </Link>
       <Link
         className={linkClass}
-        href={compareHref([measurementId])}
+        href={compareHref(compared.map(({ measurementId }) => measurementId))}
         prefetch={false}
         aria-label={`Compare, ${of}`}
       >
         Compare
       </Link>
-      {position && parameter !== "rainfall" ? (
+      {position && measurements.some(({ parameter }) => parameter !== "rainfall") ? (
         // The trace takes seconds and one request per gauge, so it only runs when opened.
         <Link
           className={linkClass}
@@ -181,51 +193,81 @@ function Links({ measurement }: { measurement: PublicMeasurement }) {
   );
 }
 
-export function GaugeRow({
-  gauge,
+function Values({ gauge, now }: { gauge: Gauge; now: number }) {
+  const { reading } = gauge;
+  if (!reading || reading.status === "unavailable")
+    return <p className="mt-1 text-sm text-ink-muted">Latest reading unavailable</p>;
+  if (reading.status === "no_observations")
+    return <p className="mt-1 text-sm text-ink-muted">No latest reading</p>;
+  return reading.kind === "instantaneous" ? (
+    <InstantValues gauge={gauge} reading={reading} now={now} />
+  ) : (
+    <RainValues gauge={gauge} reading={reading} now={now} />
+  );
+}
+
+/** One station with the measurements listed for it. */
+export function StationCard({
+  gauges,
   now,
   showRiver,
 }: {
-  gauge: Gauge;
+  gauges: readonly Gauge[];
   now: number;
   showRiver: boolean;
 }) {
-  const { measurement, reading } = gauge;
-  const rainfall = measurement.kind === "period_total";
+  const measurements = gauges.map(({ measurement }) => measurement);
+  const [{ name, watercourseName }] = measurements;
+  const river = showRiver ? watercourseName : undefined;
+  const shared = gauges.length > 1;
   return (
     <li className="px-4 pt-3 pb-1">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="leading-snug wrap-anywhere">
-            <Link
-              className="link font-semibold"
-              href={measurementPath(measurement.measurementId)}
-              prefetch={false}
-            >
-              {measurement.name}
-            </Link>{" "}
-            <span className="text-sm text-ink-muted">
-              {parameterLabel(measurement.parameter)}
-              {showRiver && measurement.watercourseName
-                ? ` · ${measurement.watercourseName}`
-                : null}
-            </span>
-          </h3>
-        </div>
-        {reading?.hourly ? (
-          <Sparkline hourly={reading.hourly} unit={measurement.unit} rainfall={rainfall} />
-        ) : null}
-      </div>
-      {!reading || reading.status === "unavailable" ? (
-        <p className="mt-1 text-sm text-ink-muted">Latest reading unavailable</p>
-      ) : reading.status === "no_observations" ? (
-        <p className="mt-1 text-sm text-ink-muted">No latest reading</p>
-      ) : reading.kind === "instantaneous" ? (
-        <InstantValues gauge={gauge} reading={reading} now={now} />
-      ) : (
-        <RainValues gauge={gauge} reading={reading} now={now} />
-      )}
-      <Links measurement={measurement} />
+      {shared ? (
+        <h3 className="leading-snug font-semibold wrap-anywhere">
+          {name}
+          {river ? <span className="text-sm font-normal text-ink-muted"> {river}</span> : null}
+        </h3>
+      ) : null}
+      {gauges.map((gauge, index) => {
+        const { measurement, reading } = gauge;
+        const link = (text: string) => (
+          <Link
+            className="link font-semibold"
+            href={measurementPath(measurement.measurementId)}
+            prefetch={false}
+          >
+            {text}
+          </Link>
+        );
+        return (
+          <div key={measurement.measurementId} className={index > 0 ? "mt-2" : undefined}>
+            <div className="flex items-start justify-between gap-3">
+              {shared ? (
+                <h4 className="text-sm leading-snug">
+                  {link(parameterLabel(measurement.parameter))}
+                </h4>
+              ) : (
+                <h3 className="min-w-0 leading-snug wrap-anywhere">
+                  {link(name)}{" "}
+                  <span className="text-sm text-ink-muted">
+                    {parameterLabel(measurement.parameter)}
+                    {river ? ` · ${river}` : null}
+                  </span>
+                </h3>
+              )}
+              {reading?.hourly ? (
+                <Sparkline
+                  hourly={reading.hourly}
+                  unit={measurement.unit}
+                  rainfall={measurement.kind === "period_total"}
+                />
+              ) : null}
+            </div>
+            <Values gauge={gauge} now={now} />
+          </div>
+        );
+      })}
+      <Links measurements={measurements} />
     </li>
   );
 }

@@ -123,12 +123,44 @@ describe("My Rivers", () => {
     expect(link(/^Upstream rainfall/)).toContain("direction=upstream");
   });
 
-  it("never shows a change from an old reading", async () => {
-    gauges = [gauge("greta", "River Greta", 0.05, { reading: { freshness: "stale" } })];
+  it("labels a stale change with the time it ends", async () => {
+    // Three hours old at NOW, the last moment changes are shown.
+    const reading = { freshness: "stale", observedAt: "2026-11-26T03:40:00Z" } as const;
+    gauges = [gauge("greta", "River Greta", 0.05, { reading })];
+    await show([follow("greta")]);
+    await screen.findByRole("heading", { name: "River Greta" });
+    expect(row("Greta")).toHaveTextContent("26 Nov, 03:40 · Stale");
+    expect(row("Greta")).toHaveTextContent("Change to 03:40");
+    expect(row("Greta")).toHaveTextContent("6 h+0.05 m");
+  });
+
+  it("shares one card between measurements at a station", async () => {
+    gauges = [
+      gauge("greta", "River Greta", 0.05),
+      gauge("greta", "River Greta", 3, {
+        measurement: { measurementId: "greta-flow", parameter: "flow", unit: "m3/s" },
+      }),
+    ];
+    await show([follow("greta"), { ...follow("greta"), measurementId: "greta-flow" }]);
+    const card = (await screen.findByRole("heading", { level: 3, name: "Greta" })).closest("li")!;
+    expect(within(card).getByRole("link", { name: "Flow" })).toHaveAttribute(
+      "href",
+      "/measurements/greta-flow",
+    );
+    expect(within(card).getByRole("link", { name: "Compare, Greta" })).toHaveAttribute(
+      "href",
+      "/compare?a=greta-level&b=greta-flow",
+    );
+    expect(within(card).getAllByRole("link", { name: /^Map/ })).toHaveLength(1);
+  });
+
+  it("hides changes once the reading is over three hours old", async () => {
+    const reading = { freshness: "stale", observedAt: "2026-11-26T03:39:00Z" } as const;
+    gauges = [gauge("greta", "River Greta", 0.05, { reading })];
     await show([follow("greta")]);
     await screen.findByRole("heading", { name: "River Greta" });
     expect(row("Greta")).toHaveTextContent("Stale");
-    expect(row("Greta")).toHaveTextContent("No recent reading");
+    expect(row("Greta")).toHaveTextContent("Last reading 26 Nov, 03:39 · Stale");
     expect(row("Greta")).not.toHaveTextContent("+0.05");
   });
 

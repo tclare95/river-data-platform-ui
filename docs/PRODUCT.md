@@ -28,7 +28,7 @@ The authoritative requirements live in RDP's [River Explorer OpenSpec](https://g
   Level can be shown as absolute readings, change from the first displayed reading or a unitless 0–1 range for each
   series. Normalisation compares shape and requires a nonzero observed range.
 - Station detail, map station panels and catchment results show recent observed level and flow summaries where
-  fresh, sufficiently continuous readings support them. These can include 1-, 6- and 24-hour changes, a recent rate
+  sufficiently continuous readings support them and the latest is at most three hours old. Each change says when it ends. These can include 1-, 6- and 24-hour changes, a recent rate
   and trend, 24-hour extrema and a sparkline. Unsupported windows are shown as unavailable.
 
 ## Rainfall

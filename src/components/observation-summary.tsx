@@ -1,6 +1,6 @@
 import { Time } from "@/components/latest-reading";
 import { EmptyState, ErrorState } from "@/components/states";
-import { formatNumber } from "@/lib/format";
+import { formatClock, formatNumber, formatTime } from "@/lib/format";
 import type { ObservationSummary } from "@/lib/history/observation-summary";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
@@ -15,11 +15,12 @@ export function ObservationSummaryStats({
     return <ErrorState title="Recent changes unavailable" className="px-3 py-2 sm:px-3" />;
   }
   if (summary.status !== "available") {
-    const reason = {
-      latest_unavailable: "Latest reading unavailable",
-      not_recent: "No recent reading",
-      insufficient: "Too few consecutive readings",
-    }[summary.status];
+    const reason =
+      summary.status === "not_recent"
+        ? `Last reading ${formatTime(summary.observedAt)}`
+        : summary.status === "insufficient"
+          ? "Too few consecutive readings"
+          : "Latest reading unavailable";
     return <EmptyState title={reason} className="px-3 py-2 sm:px-3" />;
   }
 
@@ -28,9 +29,11 @@ export function ObservationSummaryStats({
   const signed = (value: number, unit: string) =>
     formatNumber(value, unit, { signDisplay: "exceptZero" });
   const { recent, day } = summary;
+  // The reading can be up to three hours old, so each change says when it ends.
+  const to = formatClock(summary.to);
   const stats = [
     ...summary.changes.map(({ hours, change }) => [
-      `${hours} h change`,
+      `${hours} h to ${to}`,
       change === null ? null : signed(change, differenceUnit),
     ]),
     ["24 h minimum", day && formatNumber(day.min, unit)],
@@ -42,7 +45,7 @@ export function ObservationSummaryStats({
   ];
   return (
     <div className="space-y-2 text-sm">
-      <p className="font-medium">{recent?.trend ?? "Trend unavailable"}</p>
+      <p className="font-medium">{recent ? `${recent.trend} at ${to}` : "Trend unavailable"}</p>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 min-[380px]:grid-cols-3">
         {stats.map(([label, value]) => (
           <div key={label}>

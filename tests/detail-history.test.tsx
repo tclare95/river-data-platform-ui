@@ -217,7 +217,7 @@ describe("measurement history on the detail page", () => {
     const latest = screen.getByRole("region", { name: "Latest reading" });
     expect(latest).toHaveTextContent("Recent");
     const summary = screen.getByRole("region", { name: "Recent changes" });
-    expect(await within(summary).findByText("1 h change")).toBeInTheDocument();
+    expect(await within(summary).findByText(/^1 h to \d\d:\d\d$/)).toBeInTheDocument();
     expect(within(summary).getByText("24 h minimum").nextElementSibling).toHaveTextContent("mASD");
     expect(within(summary).getByText("Recent rate").nextElementSibling).toHaveTextContent("m/h");
     expect(within(summary).getByRole("img", { name: /previous 24 hours/ })).toBeInTheDocument();

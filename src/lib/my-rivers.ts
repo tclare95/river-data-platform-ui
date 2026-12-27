@@ -30,7 +30,9 @@ const parameterRank = ({ measurement }: Gauge) => {
   return rank < 0 ? PARAMETER_ORDER.length : rank;
 };
 const byName = (a: Gauge, b: Gauge) =>
-  collator.compare(a.measurement.name, b.measurement.name) || parameterRank(a) - parameterRank(b);
+  collator.compare(a.measurement.name, b.measurement.name) ||
+  collator.compare(a.measurement.stationId, b.measurement.stationId) ||
+  parameterRank(a) - parameterRank(b);
 
 function groupBy(gauges: readonly Gauge[], title: (gauge: Gauge) => string) {
   const groups = new Map<string, Gauge[]>();
@@ -39,6 +41,17 @@ function groupBy(gauges: readonly Gauge[], title: (gauge: Gauge) => string) {
     groups.set(key, [...(groups.get(key) ?? []), gauge]);
   }
   return [...groups].map(([title, gauges]) => ({ title, gauges }));
+}
+
+/** Neighbours at one station share a card. Lists ranked by measurement type never have any. */
+export function stationCards(gauges: readonly Gauge[]): Gauge[][] {
+  const cards: Gauge[][] = [];
+  for (const gauge of gauges) {
+    const card = cards.at(-1);
+    if (card?.[0].measurement.stationId === gauge.measurement.stationId) card.push(gauge);
+    else cards.push([gauge]);
+  }
+  return cards;
 }
 
 const NO_RIVER = "River not listed";
@@ -55,7 +68,9 @@ export function arrangeGauges(
   change: (gauge: Gauge) => number | null,
 ): GaugeGroup[] {
   const sorted = [...gauges].sort(byName);
-  if (order === "name") return [{ title: null, gauges: sorted }];
+  // A heading only helps when at least one river is known.
+  if (order === "name" || (order === "river" && !gauges.some((g) => g.measurement.watercourseName)))
+    return [{ title: null, gauges: sorted }];
   if (order === "river")
     return groupBy(sorted, ({ measurement }) => measurement.watercourseName ?? NO_RIVER).sort(
       (a, b) =>

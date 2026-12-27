@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/button";
 import { Time } from "@/components/latest-reading";
-import { GaugeRow, recentChanges } from "@/components/my-rivers/gauge-row";
+import { StationCard, shownChanges } from "@/components/my-rivers/gauge-row";
 import { SavedViews } from "@/components/my-rivers/saved-views";
 import { Attribution } from "@/components/provenance";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
@@ -16,6 +16,7 @@ import {
   isOrder,
   ORDERS,
   RISE_HOURS,
+  stationCards,
   type Gauge,
   type GaugesResponse,
   type Order,
@@ -192,7 +193,7 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
   const groups = arrangeGauges(gauges, order, (gauge) =>
     gauge.reading?.kind === "period_total"
       ? (gauge.reading.day?.totalMm ?? null)
-      : (recentChanges(gauge, now)?.find(({ hours }) => hours === RISE_HOURS)?.change ?? null),
+      : (shownChanges(gauge, now)?.find(({ hours }) => hours === RISE_HOURS)?.change ?? null),
   );
   const unread = gauges.filter(({ reading }) => !reading || reading.status === "unavailable");
 
@@ -276,10 +277,10 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
               </div>
             ) : null}
             <ul className="grid overflow-hidden rounded-lg border border-line bg-line gap-px lg:grid-cols-2 *:bg-surface">
-              {gauges.map((gauge) => (
-                <GaugeRow
-                  key={gauge.measurement.measurementId}
-                  gauge={gauge}
+              {stationCards(gauges).map((card) => (
+                <StationCard
+                  key={card[0].measurement.measurementId}
+                  gauges={card}
                   now={now}
                   showRiver={order !== "river"}
                 />
