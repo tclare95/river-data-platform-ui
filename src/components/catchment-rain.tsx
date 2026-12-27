@@ -117,7 +117,7 @@ function GaugeSummary({
   const { reportingGauges, medianMm, minMm, maxMm, wettestMeasurementIds: wettest } = window;
   const others = [
     [window.partialGauges, "partial"],
-    [window.silentGauges, "without readings"],
+    [window.silentGauges, "with no usable readings"],
     [unavailableGauges, "unavailable"],
   ].flatMap(([count, label]) => (count ? [`${count} ${label}`] : []));
   return (
@@ -257,12 +257,14 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
                       </p>
                     ) : null}
                   </th>
-                  <td className="py-1 pr-2 whitespace-nowrap">
-                    {window.totalMm !== null
-                      ? mm(window.totalMm)
-                      : window.eligible > 0
-                        ? "Partial"
-                        : "No readings"}
+                  <td className="py-1 pr-2">
+                    {window.totalMm !== null ? (
+                      <span className="whitespace-nowrap">{mm(window.totalMm)}</span>
+                    ) : window.eligible > 0 ? (
+                      "Partial"
+                    ) : (
+                      "No usable readings"
+                    )}
                   </td>
                   <td className="py-1">
                     {window.eligible}/{window.expected}

@@ -2557,9 +2557,11 @@ describe("measurement explorer", () => {
   describe("upstream rainfall", () => {
     const end = "2026-11-19T12:00:00.0000000Z";
     const hours = [6, 12, 24, 48, 72, 168];
-    /** `totals` gives one depth per gauge for every period; null leaves one interval missing. */
-    function rainfall(ids: string[], totals: (number | null)[], summary = true) {
-      const complete = totals.filter((total) => total !== null).sort((a, b) => a - b);
+    /** One depth per gauge for every period. Null leaves a gap; undefined has only excluded readings. */
+    type Totals = (number | null | undefined)[];
+    function rainfall(ids: string[], totals: Totals, summary = true) {
+      const silent = totals.filter((total) => total === undefined).length;
+      const complete = totals.filter((total) => total != null).sort((a, b) => a - b);
       const middle = Math.floor(complete.length / 2);
       const highest = complete.at(-1) ?? null;
       return {
@@ -2582,10 +2584,10 @@ describe("measurement explorer", () => {
           windows: hours.map((h) => ({
             hours: h,
             expected: h * 4,
-            eligible: totals[index] === null ? h * 4 - 1 : h * 4,
+            eligible: totals[index] === undefined ? 0 : totals[index] === null ? h * 4 - 1 : h * 4,
             absent: totals[index] === null ? 1 : 0,
-            ineligible: 0,
-            totalMm: totals[index],
+            ineligible: totals[index] === undefined ? h * 4 : 0,
+            totalMm: totals[index] ?? null,
             convention: "unverified",
           })),
         })),
@@ -2598,8 +2600,8 @@ describe("measurement explorer", () => {
                 from: new Date(Date.parse(end) - h * 3_600_000).toISOString(),
                 to: end,
                 reportingGauges: complete.length,
-                partialGauges: ids.length - complete.length,
-                silentGauges: 0,
+                partialGauges: ids.length - complete.length - silent,
+                silentGauges: silent,
                 completeness: 0.999,
                 fractionWithin10Km: 0.31,
                 medianMm:
@@ -2620,7 +2622,7 @@ describe("measurement explorer", () => {
       };
     }
 
-    async function trace(totals: (number | null)[], summary = true) {
+    async function trace(totals: Totals, summary = true) {
       addPublishedPositions();
       const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
       const rain = totals.map((_, index) => ({
@@ -2697,6 +2699,16 @@ describe("measurement explorer", () => {
       expect(figure(none.region, "Gauges reported")).toBe("0 of 1");
       expect(figure(none.region, "Range")).toBeUndefined();
       expect(none.region).not.toHaveTextContent(/\b0 mm/);
+    });
+
+    it("does not describe a silent gauge as stopped", async () => {
+      const { region, panel } = await trace([4.2, 1, undefined]);
+      expect(figure(region, "Gauges reported")).toBe("2 of 3");
+      expect(panel.getByText(/^1 with no usable readings\./)).toBeVisible();
+      const row = within(panel.getByRole("table")).getAllByRole("row")[3];
+      expect(row).toHaveTextContent("No usable readings");
+      expect(row).toHaveTextContent("0/96 · 96 excluded");
+      expect(row).not.toHaveTextContent(/Stale|No recent/);
     });
 
     it("names no wettest gauge when every gauge is dry", async () => {
