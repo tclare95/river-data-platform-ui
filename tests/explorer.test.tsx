@@ -2684,13 +2684,15 @@ describe("measurement explorer", () => {
       expect(fetchView).toHaveBeenCalledTimes(3);
     });
 
-    it("gives one gauge's total without a median and states when none reported", async () => {
+    it("gives one gauge's total without a median", async () => {
       const { region } = await trace([4.2, null]);
       expect(figure(region, "Gauges reported")).toBe("1 of 2");
       expect(figure(region, "Gauge total")).toBe("4.2 mm");
       expect(figure(region, "Gauge median")).toBeUndefined();
       expect(figure(region, "Wettest gauge")).toBeUndefined();
-      cleanup();
+    });
+
+    it("shows counts and no figures when no gauge has a complete total", async () => {
       const none = await trace([null]);
       expect(figure(none.region, "Gauges reported")).toBe("0 of 1");
       expect(figure(none.region, "Range")).toBeUndefined();
@@ -2714,17 +2716,21 @@ describe("measurement explorer", () => {
       const { fetchView } = await trace([4.2, 1]);
       await waitFor(() => expect(fetchView).toHaveBeenCalledTimes(3));
       const user = userEvent.setup();
-      openPanel("Catchment");
+      await user.click(screen.getByRole("button", { name: "Catchment" }));
       const open = screen.getByRole("button", { name: "Upstream rainfall" });
       open.focus();
       await user.keyboard("{Enter}");
       expect(screen.getByRole("region", { name: "Upstream rainfall" })).toBeVisible();
       expect(screen.getByRole("region", { name: "Catchment" })).toHaveFocus();
-      expect(fetchView.mock.calls.filter(([url]) => String(url).includes("/river/"))).toHaveLength(2);
+      expect(fetchView.mock.calls.filter(([url]) => String(url).includes("/river/"))).toHaveLength(
+        2,
+      );
 
       fireEvent.click(screen.getByRole("button", { name: /^Shardlow / }));
       expect(screen.queryByRole("button", { name: "Upstream rainfall" })).toBeNull();
-      expect(fetchView.mock.calls.filter(([url]) => String(url).includes("/river/"))).toHaveLength(2);
+      expect(fetchView.mock.calls.filter(([url]) => String(url).includes("/river/"))).toHaveLength(
+        2,
+      );
     });
   });
 

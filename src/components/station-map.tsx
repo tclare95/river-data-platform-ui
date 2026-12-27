@@ -1494,7 +1494,7 @@ export function StationMap({
                 {trace ? (
                   <>
                     <label className="flex items-center gap-2 text-sm">
-                      Direction
+                      <span className="sr-only">Direction</span>
                       <select
                         className="min-h-10 rounded-md border border-line-input bg-surface px-2"
                         value={direction}

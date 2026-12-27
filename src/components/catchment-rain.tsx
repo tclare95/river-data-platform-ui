@@ -257,7 +257,7 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
                       </p>
                     ) : null}
                   </th>
-                  <td className="py-1 pr-2">
+                  <td className="py-1 pr-2 whitespace-nowrap">
                     {window.totalMm !== null
                       ? mm(window.totalMm)
                       : window.eligible > 0
