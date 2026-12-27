@@ -21,6 +21,7 @@ import {
   type GaugesResponse,
   type Order,
 } from "@/lib/my-rivers";
+import { epochMs } from "@/lib/rdp/contract";
 import { deviceStore, serverSavedSnapshot } from "@/lib/saved";
 import { withTimeout } from "@/lib/with-timeout";
 
@@ -195,6 +196,10 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
       ? (gauge.reading.day?.totalMm ?? null)
       : (shownChanges(gauge, now)?.find(({ hours }) => hours === RISE_HOURS)?.change ?? null),
   );
+  // Shared readings can be minutes older than this request, so "Checked" is when RDP last answered for the oldest.
+  const checkedAt = gauges
+    .flatMap(({ reading }) => (reading ? [reading.readAt] : []))
+    .reduce<string | null>((a, b) => (a && epochMs(a) <= epochMs(b) ? a : b), null);
   const unread = gauges.filter(({ reading }) => !reading || reading.status === "unavailable");
 
   return (
@@ -221,9 +226,9 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
         <p role="status" className="text-ink-muted">
           {loading ? (
             "Loading readings"
-          ) : loaded && !failed ? (
+          ) : checkedAt && !failed ? (
             <>
-              Checked <Time value={loaded.servedAt} />
+              Checked <Time value={checkedAt} />
             </>
           ) : null}
         </p>
@@ -275,7 +280,9 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
                   </Link>
                 ) : null}
               </div>
-            ) : null}
+            ) : (
+              <h2 className="sr-only">Gauges</h2>
+            )}
             <ul className="grid overflow-hidden rounded-lg border border-line bg-line gap-px lg:grid-cols-2 *:bg-surface">
               {stationCards(gauges).map((card) => (
                 <StationCard

@@ -134,6 +134,22 @@ describe("My Rivers", () => {
     expect(row("Greta")).toHaveTextContent("6 h+0.05 m");
   });
 
+  it("says when the oldest shared reading was checked, not when it was served", async () => {
+    gauges[1] = gauge("middleton", "River Tees", null, {
+      reading: { readAt: "2026-11-26T06:36:00.0000000Z" },
+    });
+    await show(all);
+    await screen.findByRole("heading", { name: "River Tees" });
+    expect(screen.getByRole("status")).toHaveTextContent("Checked 26 Nov, 06:36");
+  });
+
+  it("keeps a heading level above the gauges in every order", async () => {
+    await show(all);
+    await screen.findByRole("heading", { name: "River Tees" });
+    await userEvent.selectOptions(screen.getByLabelText("Order by"), "Name");
+    expect(screen.getByRole("heading", { level: 2, name: "Gauges" })).toBeInTheDocument();
+  });
+
   it("shares one card between measurements at a station", async () => {
     gauges = [
       gauge("greta", "River Greta", 0.05),

@@ -29,15 +29,15 @@ export function ObservationSummaryStats({
   const signed = (value: number, unit: string) =>
     formatNumber(value, unit, { signDisplay: "exceptZero" });
   const { recent, day } = summary;
-  // The reading can be up to three hours old, so each change says when it ends.
+  // The reading can be up to three hours old, so everything measured back from it says when it ends.
   const to = formatClock(summary.to);
   const stats = [
     ...summary.changes.map(({ hours, change }) => [
       `${hours} h to ${to}`,
       change === null ? null : signed(change, differenceUnit),
     ]),
-    ["24 h minimum", day && formatNumber(day.min, unit)],
-    ["24 h maximum", day && formatNumber(day.max, unit)],
+    [`Minimum, 24 h to ${to}`, day && formatNumber(day.min, unit)],
+    [`Maximum, 24 h to ${to}`, day && formatNumber(day.max, unit)],
     [
       "Recent rate",
       recent && signed(recent.rate, measurement.parameter === "level" ? "m/h" : `${unit} per hour`),
@@ -63,7 +63,7 @@ export function ObservationSummaryStats({
       {day ? (
         <svg
           role="img"
-          aria-label="Observed readings over the previous 24 hours"
+          aria-label={`Observed readings over the 24 hours to ${to}`}
           viewBox="0 0 160 36"
           className="h-9 w-full max-w-40 text-accent"
         >

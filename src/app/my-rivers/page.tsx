@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { AccountSession } from "@/components/community";
 import { PageMain } from "@/components/container";
 import { MyRivers } from "@/components/my-rivers/my-rivers";
 import { SavedViews } from "@/components/my-rivers/saved-views";
@@ -32,18 +33,18 @@ export default async function MyRiversPage() {
           />
           <SavedViews gauges={[]} />
         </>
+      ) : followed.source === "account" ? (
+        <AccountSession userId={followed.userId}>
+          <MyRivers
+            follows={followed.follows.map(({ key, label, measurementId }) => ({
+              key,
+              label,
+              measurementId,
+            }))}
+          />
+        </AccountSession>
       ) : (
-        <MyRivers
-          follows={
-            followed.source === "account"
-              ? followed.follows.map(({ key, label, measurementId }) => ({
-                  key,
-                  label,
-                  measurementId,
-                }))
-              : null
-          }
-        />
+        <MyRivers follows={null} />
       )}
     </PageMain>
   );

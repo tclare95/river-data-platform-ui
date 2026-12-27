@@ -218,9 +218,11 @@ describe("measurement history on the detail page", () => {
     expect(latest).toHaveTextContent("Recent");
     const summary = screen.getByRole("region", { name: "Recent changes" });
     expect(await within(summary).findByText(/^1 h to \d\d:\d\d$/)).toBeInTheDocument();
-    expect(within(summary).getByText("24 h minimum").nextElementSibling).toHaveTextContent("mASD");
+    expect(
+      within(summary).getByText(/^Minimum, 24 h to \d\d:\d\d$/).nextElementSibling,
+    ).toHaveTextContent("mASD");
     expect(within(summary).getByText("Recent rate").nextElementSibling).toHaveTextContent("m/h");
-    expect(within(summary).getByRole("img", { name: /previous 24 hours/ })).toBeInTheDocument();
+    expect(within(summary).getByRole("img", { name: /24 hours to \d\d:\d\d/ })).toBeInTheDocument();
   });
 
   it("charts every reading across pages for 30 days, with a table and honest coverage", async () => {
