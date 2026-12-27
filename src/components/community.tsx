@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useRef,
   useState,
   useTransition,
   type ReactNode,
@@ -88,6 +89,34 @@ const labels = {
   approve: "Approve",
   reject: "Reject",
 };
+
+/** Renders `children` for the signed-in account, and `fallback` when signed out or without accounts. */
+export function ForAccount(props: {
+  children: (userId: string) => ReactNode;
+  fallback: ReactNode;
+}) {
+  return useContext(Enabled) ? <SessionAccount {...props} /> : props.fallback;
+}
+function SessionAccount({ children, fallback }: Parameters<typeof ForAccount>[0]) {
+  const { userId, isLoaded } = useAuth();
+  return isLoaded && userId ? children(userId) : fallback;
+}
+
+/** Calls `onChange` when the person signs out, in or switches account. */
+export function AccountChange(props: { onChange: () => void }) {
+  return useContext(Enabled) ? <SessionChange {...props} /> : null;
+}
+function SessionChange({ onChange }: { onChange: () => void }) {
+  const { userId, isLoaded } = useAuth();
+  const shown = useRef<string | null>(undefined);
+  useEffect(() => {
+    if (!isLoaded) return;
+    const current = userId ?? null;
+    if (shown.current !== undefined && shown.current !== current) onChange();
+    shown.current = current;
+  }, [isLoaded, userId, onChange]);
+  return null;
+}
 
 type Props = { action: CommunityAction; target: string };
 export function MeasurementAction(props: Props) {
@@ -186,8 +215,8 @@ function Delete({ userId }: { userId: string }) {
       {step === "confirm" ? (
         <>
           <p id={warning} className="mb-3 text-sm">
-            This permanently deletes your account and follows. Your requests stay, with no link to
-            you. Backups are erased within 35 days.
+            This permanently deletes your account, follows and saved views. Your requests stay, with
+            no link to you. Backups are erased within 35 days.
           </p>
           <div className="flex flex-wrap gap-2">
             {/* aria-disabled keeps keyboard focus here while the deletion runs. */}

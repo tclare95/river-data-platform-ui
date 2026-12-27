@@ -241,7 +241,17 @@ Native browser history records deliberate selections, map filters and applied ch
 
 Stored contents are untrusted, but a change only writes the entry it is about. Every other entry goes back exactly as stored, including unknown fields and parameters, entries that cannot be shown and fixed periods that this device's clock rejects. Entries that cannot be shown are counted in the panel, count towards the limit of 50 per list, and stay until the visitor removes them. Unreadable contents are left alone until the visitor clears them, and contents from a newer version are read-only. Each change starts from the current stored contents, so other tabs' items survive.
 
-Opening an item adds one browser history entry and restores the Explorer through its existing read-only routes. Gauges missing from the catalogue are reported and stay saved. If the catalogue is unavailable, none are reported as missing. `SavedStore` is the boundary for any later account sync. Favourites are separate from account follows below.
+Opening an item adds one browser history entry and restores the Explorer through its existing read-only routes. Gauges missing from the catalogue are reported and stay saved. If the catalogue is unavailable, none are reported as missing. Favourites are separate from account follows below.
+
+When signed in, the same panel also shows the account's views, stored by the [RDP community service](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#saved-views). `accountViews` sends every call through `community()`, which checks the session. The page also names the account it is showing, and a mismatch is refused. The panel is keyed by account and nothing from an account is written to browser storage, so switching or signing out clears it.
+
+- Views load when the panel opens, because the service handles one call at a time.
+- Each change carries the version it was made from. After a conflict, the panel shows the returned views and repeats the change only if nobody else touched that view. This also recognises a save whose answer was lost.
+- A failed save says so and offers to save on the device. A failed load leaves the device's views usable, with Retry.
+- Views and favourites on the device are never copied silently. One button adds the views. Each favourite lists its measurements to follow, because follows are the account's only list of favourites. Both stay on the device.
+- An older service answers `invalid`. The panel then works as it does when signed out.
+
+`tests/fixtures/community-views.json` is an identical copy of the RDP contract, so change both together. Release a new Explorer URL parameter in RDP's `SavedViewRules` before saving it here, or account saves are refused.
 
 ## Accounts and community requests
 
@@ -253,7 +263,7 @@ The area adapter exposes a lowercase SHA-256 hex key over UTF-8 `providerId:prov
 
 **Delete account** on `/account` calls the community service's `delete` for the session's subject, then deletes the Clerk user. It first requires a Clerk sign-in check within the last 10 minutes, enforced on the server before anything is cleared. The check uses the second factor when the person has one. A person whose sign-in method Clerk can't check in place can sign out and in again, which also passes. The identity goes last, so a failure at either step can be retried. The page also sends the account it was showing. The server refuses if the session now belongs to a different one, for example after signing in elsewhere in another tab. The account page hides its lists when that happens. A second `delete` follows, because another tab's session token can outlive the user by about a minute. Data saved after that call would remain. A request stays in place for anyone else who joined it, without its link to the deleted person. See [RDP account deletion](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#account-deletion). Clerk's own profile deletion would skip the community service, so the profile hides it. **Straight after deploying this UI, turn off self-deletion in each Clerk instance's dashboard.** Hiding it isn't a control. Release the RDP `delete` action to a stage before this UI.
 
-Follows are server-side bookmarks of published measurements, as defined in [RDP follow semantics](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#follow-semantics). `MeasurementAction` adds them on station and measurement pages, and `/account` lists and removes them. Keep device-local favourites and views in separate storage and components. Never send them through `changeMeasurement` or merge them on sign-in. `tests/fixtures/community-journey.json` is an identical copy of the RDP wire fixture, so change both together.
+Follows are server-side bookmarks of published measurements, as defined in [RDP follow semantics](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md#follow-semantics). `MeasurementAction` adds them on station and measurement pages, and `/account` lists and removes them. Never merge device favourites or views into the account on sign-in. `tests/fixtures/community-journey.json` is an identical copy of the RDP wire fixture, so change both together.
 
 Configure the backend first using [the RDP community guide](https://github.com/tclare95/river-data-platform/blob/main/docs/COMMUNITY.md). A full sign-in smoke test needs a Clerk development instance, the matching community stage and populated inventory. The local fixture data mode intentionally avoids those dependencies.
 
