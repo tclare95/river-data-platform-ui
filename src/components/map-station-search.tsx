@@ -122,6 +122,13 @@ function providerScope(inventory: InventoryView) {
   }
 }
 
+/** Where a provider's stations are, so that no match is never read as no station there. */
+const PROVIDER_PLACES: Readonly<Record<string, string>> = {
+  "environment-agency": "England",
+  "natural-resources-wales": "Wales",
+  sepa: "Scotland",
+};
+
 /** What the national answer covers, or why there is none. */
 function nationalScope(search: NationalSearch, inventory: InventoryView, term: string) {
   switch (search.status) {
@@ -144,8 +151,12 @@ function nationalScope(search: NationalSearch, inventory: InventoryView, term: s
           ? `${label} stations as of ${dateFormat.format(new Date(lastVerifiedAt))}`
           : `${label} stations`,
       );
+      const missing = coverage
+        .filter((entry) => !searched.includes(entry))
+        .map(({ providerId, label }) => PROVIDER_PLACES[providerId] ?? label);
       return [
         `Searched ${providers.join(" and ")}`,
+        missing.length > 0 && `Not searched: ${missing.join(", ")}`,
         unpositioned && `${unpositioned} more without a map position`,
       ]
         .filter(Boolean)
@@ -308,8 +319,7 @@ export function MapStationSearch({
           {[
             term &&
               (!matches.length
-                ? national.status !== "loading" &&
-                  national.status !== "unavailable" &&
+                ? (national.status === "ready" || national.status === "unsupported") &&
                   "No matching gauges"
                 : total > results.length
                   ? `Showing ${results.length} of ${total} gauges. Refine your search.`

@@ -1189,6 +1189,14 @@ describe("measurement explorer", () => {
             measureDetailPartial: false,
             attribution: "Contains Environment Agency data.",
           },
+          ...["natural-resources-wales", "sepa"].map((providerId) => ({
+            providerId,
+            label: providerId,
+            status: "not_integrated" as const,
+            lastVerifiedAt: null,
+            unpositioned: null,
+            measureDetailPartial: true,
+          })),
         ],
         ...more,
       } satisfies InventorySearch,
@@ -1224,7 +1232,7 @@ describe("measurement explorer", () => {
       name: /Austins Bridge.*No published data.*River Dart.*46122/,
     });
     expect(search.getByRole("status")).toHaveTextContent(
-      "1 matching gauge · Searched Environment Agency stations",
+      "1 matching gauge · Searched Environment Agency stations · Not searched: Wales, Scotland",
     );
     // One request once typing pauses, in the form every equivalent query shares.
     expect(searchRequests()).toEqual(["dart austin"]);
