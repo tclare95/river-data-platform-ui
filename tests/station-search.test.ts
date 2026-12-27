@@ -13,6 +13,7 @@ describe("station search text", () => {
 
   it("sends one canonical query, and none that RDP would refuse", () => {
     expect(nationalQuery("  River AVON at Evesham ")).toBe("avon evesham");
+    expect(nationalQuery("Avon near Bath")).toBe("avon bath");
     expect(nationalQuery("river")).toBe("river");
     for (const text of ["", "wy", "a-b", "a b c d e f g h i", "x".repeat(101)])
       expect(nationalQuery(text)).toBeUndefined();
@@ -24,6 +25,8 @@ describe("station search text", () => {
     expect(narrows("dartford", "dart")).toBe(true);
     expect(narrows("dart holne", "dar")).toBe(true);
     expect(narrows("dar", "dart")).toBe(false);
+    // "oxbridge" can match "Ox Bridge", which an answer for "bridge" or "xbr" need not hold.
+    expect(narrows("oxbridge", "xbr")).toBe(false);
     expect(narrows("trent", "river")).toBe(false);
   });
 
@@ -35,5 +38,8 @@ describe("station search text", () => {
     expect(rank("trent col", "Colwick", "River Trent")).toBe(2);
     expect(rank("wick", "Colwick", "River Trent")).toBe(3);
     expect(rank("dart", "Colwick", "River Trent")).toBeUndefined();
+    expect(rank("kingsmill", "King's Mill", "River Cherwell")).toBe(2);
+    expect(rank("ingsmill", "King's Mill", "River Cherwell")).toBeUndefined();
+    expect(rank("millriver", "King's Mill", "River Cherwell")).toBeUndefined();
   });
 });
