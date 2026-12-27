@@ -1517,10 +1517,11 @@ describe("measurement explorer", () => {
     });
     mapMock.bounds = [-3.4, 51.4, -3.0, 51.6];
     render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
-    const { search } = await openSearch();
+    const { search, input } = await openSearch();
+    await userEvent.type(input, "zzz");
     await waitFor(() =>
       expect(search.getByRole("status").textContent).toBe(
-        "Environment Agency stations in this map area only",
+        "No matching gauges · Environment Agency stations in this map area only",
       ),
     );
   });
