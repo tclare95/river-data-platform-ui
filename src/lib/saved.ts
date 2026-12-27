@@ -34,7 +34,7 @@ export interface SavedStore {
   reset(): SaveResult;
 }
 
-function cleanName(value: unknown, limit: number) {
+export function cleanName(value: unknown, limit: number) {
   if (typeof value !== "string") return "";
   return Array.from(
     value

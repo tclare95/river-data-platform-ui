@@ -346,6 +346,7 @@ export function MeasurementExplorer({
         focusOnMount={mapRestore.focus}
         saved={
           <SavedPanel
+            open={panel === "saved"}
             viewNote={(query) => {
               const { compared, station } = missingFromCatalogue(query);
               const missing = compared + Number(station);
@@ -359,6 +360,16 @@ export function MeasurementExplorer({
               const { station } = readMapContext(new URLSearchParams(query));
               if (!station || locations.has(station)) return undefined;
               return catalogueUnavailable ? "Measurements unavailable" : "No longer on the map";
+            }}
+            followable={(query) => {
+              const { station } = readMapContext(new URLSearchParams(query));
+              // RDP accepts follows for Environment Agency measurements only.
+              return items.flatMap(
+                ({ measurement: { stationId, measurementId, parameter, source } }) =>
+                  stationId === station && source.label === "Environment Agency"
+                    ? [{ measurementId, label: parameterLabel(parameter) }]
+                    : [],
+              );
             }}
             onOpenView={openView}
             onOpenFavourite={openFavourite}
