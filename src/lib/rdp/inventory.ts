@@ -33,7 +33,6 @@ function coverageRow(input: unknown): InventoryCoverage {
   const providerId = text(row.providerId) ?? invalid();
   const source = publicSource(providerId);
   const knownLabels: Record<string, string> = {
-    "natural-resources-wales": "Natural Resources Wales",
     sepa: "Scottish Environment Protection Agency",
   };
   const status = row.status;

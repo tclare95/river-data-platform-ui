@@ -335,13 +335,15 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
             <ul>
               {inventory.sites.map((s, i) => (
                 <li key={i}>
-                  {s.name} · {s.provider}
+                  {s.name} ·{" "}
+                  {inventory.sources.find(({ provider }) => provider === s.provider)?.label}
                 </li>
               ))}
             </ul>
             {inventory.sources.map((s) => (
               <p key={s.provider}>
-                {s.provider} · {s.status}. {s.attribution}
+                {s.label} · {s.status}
+                {s.status === "fresh" || s.status === "stale" ? `. ${s.attribution}` : null}
               </p>
             ))}
           </>

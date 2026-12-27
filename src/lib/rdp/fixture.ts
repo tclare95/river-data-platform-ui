@@ -1,8 +1,8 @@
 /**
  * Fixture mode: sample responses in RDP's exact wire shapes, for local development and tests.
  *
- * Identities and metadata mirror RDP's published registry (the production selection plus one EA rain gauge,
- * in registry order); every value is synthetic and generated
+ * Identities and metadata mirror RDP's published registry (five EA stations, one EA rain gauge and two NRW
+ * levels, in registry order); every value is synthetic and generated
  * deterministically. The UI labels fixture mode visibly, and Vercel Production refuses it (see config.ts).
  * The fixture cursor is a plain offset, not RDP's AEAD cursor.
  */
@@ -19,6 +19,8 @@ type FixtureMeasure = {
   /** Minutes behind "now" of the newest sample, or null when never collected. */
   lagMinutes: number | null;
   sample: (index: number) => number;
+  /** The provider publishes no quality flag. */
+  unflagged?: boolean;
   /** Sample indexes (quarter-hours since the epoch) with no stored reading, to exercise missing intervals. */
   missing?: (index: number) => boolean;
   /** Sample indexes stored as a correction (revision 2). */
@@ -34,6 +36,29 @@ const EA = {
   datum: "ASD",
   expectedIntervalSeconds: 900,
 };
+
+const NRW = {
+  provider: "natural-resources-wales",
+  sourceId: "nrw-rivers-and-seas",
+  parameter: "level",
+  unit: "m",
+  datum: "unknown",
+  expectedIntervalSeconds: 900,
+  watercourse: { name: null, status: "not_published" },
+};
+
+/** Positions and public records from RDP's attributed NRW station fixtures. */
+function nrwLocation(station: number, latitude: number, longitude: number) {
+  return {
+    status: "verified",
+    latitude,
+    longitude,
+    crs: "EPSG:4326",
+    precisionMetres: 1,
+    evidence: `https://rivers-and-seas.naturalresources.wales/station/${station}`,
+    retrievedAt: "2026-11-27T17:00:00.0000000Z",
+  };
+}
 
 export const FIXTURE_MEASURES: ReadonlyArray<FixtureMeasure> = [
   {
@@ -151,6 +176,33 @@ export const FIXTURE_MEASURES: ReadonlyArray<FixtureMeasure> = [
     missing: (i) => i * QUARTER_HOUR < Date.UTC(2022, 0),
     sample: (i) => (i % 9 < 2 ? round(0.2 * ((i % 5) + 1), 1) : 0),
   },
+  {
+    wire: {
+      ...NRW,
+      measurementId: "nrw-glan-teifi-level",
+      stationId: "nrw-glan-teifi",
+      name: "Glan Teifi",
+      location: nrwLocation(4210, 52.045405, -4.561741),
+    },
+    providerMeasureId: "4210-156",
+    unflagged: true,
+    lagMinutes: 20,
+    sample: (i) => round(0.94 + 0.1 * Math.sin(i / 50), 3),
+  },
+  {
+    // Published but no longer collected.
+    wire: {
+      ...NRW,
+      measurementId: "nrw-corwen-level",
+      stationId: "nrw-corwen",
+      name: "Corwen",
+      location: nrwLocation(4163, 52.979148, -3.387924),
+    },
+    providerMeasureId: "4163-38",
+    unflagged: true,
+    lagMinutes: 30 * 24 * 60 + 20,
+    sample: (i) => round(0.58 + 0.08 * Math.sin(i / 60), 3),
+  },
 ];
 
 function round(value: number, digits: number) {
@@ -210,7 +262,7 @@ function latest(measure: FixtureMeasure, now: number) {
     observedAt: at === null ? null : iso(at),
     value,
     unit: measure.wire.unit,
-    quality: at === null ? null : JSON.stringify("Good"),
+    quality: at === null || measure.unflagged ? null : JSON.stringify("Good"),
     freshness: freshnessAt(at, now),
     errorCode: null,
   };
@@ -376,7 +428,7 @@ function history(measure: FixtureMeasure, query: Readonly<Record<string, string>
       value: measure.sample(t / QUARTER_HOUR),
       unit: measure.wire.unit,
       datum: measure.wire.datum,
-      quality: JSON.stringify("Good"),
+      quality: measure.unflagged ? null : JSON.stringify("Good"),
       ...provenance(t),
     }));
     return { data, meta };

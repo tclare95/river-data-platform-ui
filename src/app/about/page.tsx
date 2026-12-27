@@ -22,6 +22,11 @@ export default function AboutPage() {
             . Each measurement lists its source, units and reporting interval.
           </p>
           <p>
+            Contains Natural Resources Wales information © Natural Resources Wales and Database
+            Right. All rights Reserved. Licensed under the same licence. These readings are
+            unvalidated and have no quality flag.
+          </p>
+          <p>
             Base map by{" "}
             <a className="link" href="https://openfreemap.org/">
               OpenFreeMap
@@ -38,7 +43,8 @@ export default function AboutPage() {
           <p>
             Station coverage varies across Great Britain. Zoom in for additional stations. A
             published station has at least one published measurement. Other stations may have no
-            published data or unknown availability. The station list includes published measurements
+            published data or unknown availability. Some published stations are not being collected
+            and show their last known reading. The station list includes published measurements
             without a verified map position.
           </p>
           <p>
@@ -115,7 +121,8 @@ export default function AboutPage() {
           <h2 id="comparison">Comparing measurements</h2>
           <p>
             Compare two to four measurements on up to two axes. Different measurement types, units,
-            level reference points (datums) or rainfall periods can require separate axes.
+            level reference points (datums) or rainfall periods can require separate axes. Levels
+            with different or unknown datums can’t be compared as heights.
           </p>
           <p>
             Change starts from each gauge’s first displayed reading. Relative levels scale each

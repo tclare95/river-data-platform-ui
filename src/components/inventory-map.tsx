@@ -306,7 +306,8 @@ export function InventoryPanel({
       ) : null}
       {coverage.map(
         (entry) =>
-          entry.attribution && (
+          entry.attribution &&
+          (entry.status === "fresh" || entry.status === "stale") && (
             <p key={entry.providerId} className="text-ink-muted">
               {entry.attribution}
             </p>
