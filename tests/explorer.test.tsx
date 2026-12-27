@@ -1132,7 +1132,7 @@ describe("measurement explorer", () => {
     await user.type(input, "E2900");
     await user.keyboard("{Enter}");
 
-    const details = within(screen.getByRole("region", { name: "Shardlow" }));
+    const details = within(await screen.findByRole("region", { name: "Shardlow" }));
     expect(details.getByText("River Derwent")).toBeVisible();
     expect(details.getByText("No published data")).toBeVisible();
     expect(mapMock.jumpTo).toHaveBeenCalledWith({ center: [-1.55, 52.81], zoom: 12 });
@@ -1252,6 +1252,34 @@ describe("measurement explorer", () => {
         .mock.calls.map(([url]) => String(url))
         .join(" "),
     ).not.toContain("/api/river/trace");
+  });
+
+  it.each([
+    ["opens the only match", [["Austins Bridge", "46122"]], "", 1],
+    [
+      "leaves several matches to choose from",
+      [
+        ["Austins Bridge", "46122"],
+        ["Buckfast", "46124"],
+      ],
+      "",
+      0,
+    ],
+    ["is cancelled by typing on", [["Austins Bridge", "46122"]], " austin", 0],
+  ] as const)("an early Enter %s once the search settles", async (_, found, more, jumps) => {
+    addPublishedPositions();
+    const answers: ((response: Response) => void)[] = [];
+    nationalStations(() => new Promise((resolve) => answers.push(resolve)));
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "dart{Enter}" + more);
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    expect(mapMock.jumpTo).not.toHaveBeenCalled();
+    const stations = found.map(([name, reference]) => faraway(name, reference, "River Dart"));
+    await act(async () => answers.forEach((answer) => answer(nationalResponse(stations))));
+    if (!jumps) expect(await search.findAllByRole("option")).toHaveLength(found.length);
+    await waitFor(() => expect(mapMock.jumpTo).toHaveBeenCalledTimes(jumps));
   });
 
   it("shows local matches at once, joins them to national ones and lists published first", async () => {

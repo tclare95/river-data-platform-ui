@@ -175,6 +175,8 @@ export function MapStationSearch({
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  // Enter pressed before the search settled. Typing, moving the highlight or closing cancels it.
+  const submitted = useRef(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // Held by key so that an inventory refresh cannot move the highlight to another gauge.
@@ -236,6 +238,7 @@ export function MapStationSearch({
   }, [activeId]);
 
   function close() {
+    submitted.current = false;
     setOpen(false);
     setQuery("");
     setActiveKey(undefined);
@@ -245,6 +248,15 @@ export function MapStationSearch({
     close();
     onSelect(target);
   }
+
+  // Until the search settles, a lone match may not stay the only one.
+  const settled = national.status !== "loading";
+  const only = settled && activeKey === undefined && matches.length === 1 ? results[0] : undefined;
+  useEffect(() => {
+    if (!submitted.current || !settled) return;
+    submitted.current = false;
+    if (only) choose(only);
+  });
 
   return (
     <div
@@ -282,12 +294,8 @@ export function MapStationSearch({
         onSubmit={(event) => {
           event.preventDefault();
           // A highlighted gauge that a refresh removed must not be replaced by another one.
-          // Until the search settles, a lone match may not stay the only one.
-          const only =
-            activeKey === undefined && national.status !== "loading" && matches.length === 1
-              ? results[0]
-              : undefined;
           const choice = results[active] ?? only;
+          submitted.current = !settled && activeKey === undefined;
           if (choice) choose(choice);
         }}
       >
@@ -308,6 +316,7 @@ export function MapStationSearch({
           value={query}
           maxLength={MAX_QUERY_LENGTH}
           onChange={(event) => {
+            submitted.current = false;
             setQuery(event.target.value);
             setActiveKey(undefined);
           }}
@@ -315,6 +324,7 @@ export function MapStationSearch({
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             event.preventDefault();
             if (!results.length) return;
+            submitted.current = false;
             const step = event.key === "ArrowDown" ? 1 : -1;
             const next = active < 0 && step < 0 ? results.length - 1 : active + step;
             setActiveKey(results[(next + results.length) % results.length].key);
