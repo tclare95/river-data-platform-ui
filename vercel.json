@@ -3,6 +3,7 @@
   "regions": ["dub1"],
   "functions": {
     "src/app/api/discovery/area/route.ts": { "supportsCancellation": true },
+    "src/app/api/discovery/search/route.ts": { "supportsCancellation": true },
     "src/app/api/river/trace/route.ts": { "supportsCancellation": true }
   }
 }

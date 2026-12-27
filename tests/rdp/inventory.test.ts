@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/discovery/area/route";
+import { GET as SEARCH } from "@/app/api/discovery/search/route";
 import { DISCOVERY_AREA_PATH } from "@/lib/rdp/inventory";
 import { createRdpClient } from "@/lib/rdp/client";
 import { RdpError } from "@/lib/rdp/errors";
@@ -194,5 +195,98 @@ describe("provider inventory area", () => {
         code: "RESPONSE_CONTRACT_ERROR",
       });
     }
+  });
+});
+
+describe("national station search", () => {
+  beforeEach(() => vi.mocked(getRdpClient).mockReset());
+  const request = (query: string, init?: RequestInit) =>
+    SEARCH(new Request(`https://explorer.test/api/discovery/search?${query}`, init));
+  const answer = (more = {}) => ({
+    ...page("first"),
+    mode: "search",
+    matched: 60,
+    counts: { unpositioned: 3 },
+    stations: [{ ...station("first"), relationship: "text_match" }],
+    ...more,
+  });
+
+  it("makes one bounded read and returns a shared, public answer", async () => {
+    const transport = vi.fn<RdpTransport>().mockResolvedValue(answer());
+    vi.mocked(getRdpClient).mockReturnValue(client(transport));
+    const response = await request("q=trent+colwick");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("s-maxage=300");
+    const { data } = await response.json();
+    expect(data).toMatchObject({
+      matched: 60,
+      complete: false,
+      unpositioned: 3,
+      stations: [{ name: "first", watercourse: "Trent" }],
+      coverage: [{ status: "stale", lastVerifiedAt: time }, { status: "not_integrated" }],
+    });
+    expect(JSON.stringify(data)).not.toMatch(/private-|internal-|selected/);
+    expect(transport.mock.calls.map(([{ path, query }]) => [path, query])).toEqual([
+      [DISCOVERY_AREA_PATH, { q: "trent colwick", limit: "50" }],
+    ]);
+  });
+
+  it.each([
+    "",
+    "q=",
+    "q=ab",
+    "q=Trent",
+    "q=river+trent",
+    "q=trent&limit=500",
+    "q=trent&q=wye",
+    `q=${"a".repeat(101)}`,
+    "q=a+b+c+d+e+f+g+h+i",
+  ])("refuses unusable or non-canonical input (%s) before accessing RDP", async (query) => {
+    expect((await request(query)).status).toBe(400);
+    expect(getRdpClient).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new RdpError("INVALID_QUERY", 400), 501, "UNSUPPORTED"],
+    [new RdpError("QUERY_TIMEOUT", 504), 504, "TIMEOUT"],
+    [new RdpError("STORAGE_UNAVAILABLE", 503), 503, "UNAVAILABLE"],
+    [answer({ mode: "area" }), 503, "UNAVAILABLE"],
+    [answer({ matched: 0 }), 503, "UNAVAILABLE"],
+    [answer({ stations: [station("wrong")] }), 503, "UNAVAILABLE"],
+  ])("never caches a failure", async (outcome, status, code) => {
+    vi.mocked(getRdpClient).mockReturnValue(
+      client(async () => {
+        if (outcome instanceof RdpError) throw outcome;
+        return outcome;
+      }),
+    );
+    const response = await request("q=trent");
+    expect([response.status, response.headers.get("Cache-Control")]).toEqual([status, "no-store"]);
+    expect(await response.json()).toEqual({ error: { code } });
+  });
+
+  it("sheds excess searches without spending the budget other reads share", async () => {
+    const transport = vi.fn<RdpTransport>(({ query }) =>
+      "q" in query ? new Promise(() => undefined) : Promise.resolve(page("area")),
+    );
+    const rdp = client(transport);
+    const searches = Array.from({ length: 12 }, (_, i) => rdp.searchInventory(`trent${i}`));
+    const shed = Promise.any(
+      searches.slice(6).map((search) => search.catch((error: RdpError) => error.code)),
+    );
+    await expect(shed).resolves.toBe("THROTTLED");
+    await expect(rdp.discoverArea(bbox)).resolves.toMatchObject({ truncated: false });
+    expect(transport.mock.calls.filter(([{ query }]) => "q" in query)).toHaveLength(2);
+    searches.forEach((search) => search.catch(() => undefined));
+  });
+
+  it("does not cache an answer that is missing a provider that failed", async () => {
+    const [ea, nrw] = page("first").coverage;
+    vi.mocked(getRdpClient).mockReturnValue(
+      client(async () =>
+        answer({ coverage: [{ ...ea, status: "failed" }, nrw], stations: [], matched: 0 }),
+      ),
+    );
+    expect((await request("q=trent")).headers.get("Cache-Control")).toBe("no-store");
   });
 });

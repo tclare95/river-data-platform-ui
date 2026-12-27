@@ -1,7 +1,13 @@
 import "server-only";
 import { boundaries, parseAggregate, type AggregateHistory, type Resolution } from "./aggregates";
-import { readInventoryBounds, type InventoryArea } from "../inventory";
-import { DISCOVERY_AREA_PATH, INVENTORY_PAGE_SIZE, parseInventoryPage } from "./inventory";
+import { readInventoryBounds, type InventoryArea, type InventorySearch } from "../inventory";
+import {
+  DISCOVERY_AREA_PATH,
+  INVENTORY_PAGE_SIZE,
+  parseInventoryPage,
+  parseInventorySearch,
+} from "./inventory";
+import { nationalQuery, SEARCH_RESULTS } from "../station-search";
 import {
   epochMs,
   isMeasurementId,
@@ -79,6 +85,7 @@ export type RdpClient = {
   getAggregate(id: string, resolution: Resolution): Promise<AggregateHistory>;
   getHistory(id: string, query: HistoryQuery): Promise<HistoryPage>;
   discoverArea(bbox: string, signal?: AbortSignal): Promise<InventoryArea>;
+  searchInventory(text: string, signal?: AbortSignal): Promise<InventorySearch>;
   locateRiver(lon: string, lat: string, signal?: AbortSignal): Promise<RiverLocation>;
   getUpstreamMeasurements(
     query: UpstreamMeasurementQuery,
@@ -261,6 +268,15 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     summaries(() => limitSlowReads(run, signal), signal);
   const limitLocates: typeof limit = (run, signal) =>
     locates(() => limitSlowReads(run, signal), signal);
+  // Visitors can type any query, so search gets only part of the shared budget and is shed beyond it.
+  const limitSearches = createLimiter({
+    maxConcurrent: 2,
+    maxQueued: 4,
+    maxWaitMs: 2_000,
+    ratePerSecond: 1.5,
+    burst: 3,
+    now,
+  });
   const log =
     options.log ??
     ((event) => {
@@ -334,6 +350,29 @@ export function createRdpClient(options: ClientOptions): RdpClient {
           continue;
         throw error;
       }
+    }
+  }
+
+  async function searchInventory(text: string, signal?: AbortSignal): Promise<InventorySearch> {
+    const q = nationalQuery(text);
+    if (!q) throw new RdpError("INVALID_QUERY");
+    try {
+      return await call(
+        DISCOVERY_AREA_PATH,
+        {
+          path: DISCOVERY_AREA_PATH,
+          query: { q, limit: String(SEARCH_RESULTS) },
+          timeoutMs: TIMEOUT_MS.short,
+          signal,
+        },
+        parseInventorySearch,
+        limitSearches,
+      );
+    } catch (error) {
+      // A read service without search refuses `q` as an unknown parameter; one with it uses INVALID_SEARCH.
+      if (error instanceof RdpError && error.code === "INVALID_QUERY" && error.status === 400)
+        throw new RdpError("SEARCH_UNSUPPORTED", 400);
+      throw error;
     }
   }
 
@@ -563,6 +602,7 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     getHistory,
     getAggregate,
     discoverArea,
+    searchInventory,
     locateRiver,
     getUpstreamMeasurements,
     getRiverRoute,
