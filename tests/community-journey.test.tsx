@@ -10,6 +10,7 @@ import journey from "./fixtures/community-journey.json";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  useAuth: vi.fn(),
   getUser: vi.fn(),
   deleteUser: vi.fn(),
   post: vi.fn(),
@@ -20,12 +21,13 @@ vi.mock("@clerk/nextjs/server", () => ({
   reverificationError: vi.fn(),
 }));
 vi.mock("@clerk/nextjs", () => ({
-  useAuth: () => ({ userId: "user_session", isLoaded: true, isSignedIn: true }),
+  useAuth: mocks.useAuth,
   useClerk: () => ({ signOut: vi.fn() }),
   useReverification: (call: unknown) => call,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ connection: vi.fn() }));
 vi.mock("@/lib/rdp/community", () => ({
@@ -42,6 +44,7 @@ const settings = {
 };
 function signIn(userId: string, verified = true) {
   mocks.auth.mockResolvedValue({ userId, has: () => true });
+  mocks.useAuth.mockReturnValue({ userId, isLoaded: true, isSignedIn: true });
   mocks.getUser.mockResolvedValue({
     id: userId,
     primaryEmailAddress: { verification: { status: verified ? "verified" : "unverified" } },
@@ -66,7 +69,7 @@ async function play(name: string) {
     render(<Accounts enabled>{await AccountPage()}</Accounts>);
     return;
   }
-  if (request.action === "delete") return deleteMyAccount();
+  if (request.action === "delete") return deleteMyAccount(request.subject);
   return changeMeasurement(request.action as CommunityAction, request.key);
 }
 

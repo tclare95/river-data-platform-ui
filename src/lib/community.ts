@@ -33,7 +33,7 @@ const signIn = "Sign in to continue.";
 export async function community(
   action: CommunityAction | "list" | "delete",
   key = "",
-): Promise<{ account: Account } | { error: string }> {
+): Promise<{ userId: string; account: Account } | { error: string }> {
   if (!accountsEnabled()) return { error: unavailable };
   try {
     const { userId, actor } = await auth();
@@ -80,7 +80,7 @@ export async function community(
       !(data.review === null || Array.isArray(data.review))
     )
       return { error: unavailable };
-    return { account: data };
+    return { userId, account: data };
   } catch {
     return { error: unavailable };
   }
@@ -89,13 +89,18 @@ export async function community(
 /**
  * Removes the signed-in person's follows and their link to requests, then their Clerk user. Nothing is cleared without a
  * recent sign-in check. The identity goes last because every retry needs it. Repeating any step is safe.
+ *
+ * The session alone decides whose account goes. `shownTo` is the account the person was looking at when they confirmed. It
+ * can only stop a deletion, when another tab has since signed in to a different account.
  */
-export async function deleteAccount() {
+export async function deleteAccount(shownTo: string) {
   if (!accountsEnabled()) return { error: unavailable };
   let userId: string;
   try {
     const session = await auth();
     if (!session.userId || session.actor) return { error: signIn };
+    if (session.userId !== shownTo)
+      return { error: "You’re now signed in to a different account. Refresh the page." };
     // Second factor when the person has one, otherwise first factor, within 10 minutes.
     if (!session.has({ reverification: "strict" })) return reverificationError("strict");
     userId = session.userId;
