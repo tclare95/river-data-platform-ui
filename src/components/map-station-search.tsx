@@ -255,7 +255,8 @@ export function MapStationSearch({
   useEffect(() => {
     if (!submitted.current || !settled) return;
     submitted.current = false;
-    if (only) choose(only);
+    // After a failed search, keep the error and Retry in view.
+    if (only && national.status !== "unavailable") choose(only);
   });
 
   return (

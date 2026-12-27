@@ -1282,6 +1282,18 @@ describe("measurement explorer", () => {
     await waitFor(() => expect(mapMock.jumpTo).toHaveBeenCalledTimes(jumps));
   });
 
+  it("keeps the error in view when the search fails after an early Enter", async () => {
+    addPublishedPositions();
+    nationalStations(() => Response.json({}, { status: 503 }));
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={items} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "river trent{Enter}");
+    expect(await search.findByRole("button", { name: "Retry" })).toBeVisible();
+    expect(search.getByRole("option", { name: /Shardlow/ })).toBeVisible();
+    expect(mapMock.jumpTo).not.toHaveBeenCalled();
+  });
+
   it("shows local matches at once, joins them to national ones and lists published first", async () => {
     addPublishedPositions();
     let answer!: (response: Response) => void;
