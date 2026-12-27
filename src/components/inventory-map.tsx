@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { Button } from "@/components/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import { inventoryViewport, type InventoryArea, type InventoryStation } from "@/lib/inventory";
+import {
+  inventoryViewport,
+  searchedProviders,
+  type InventoryArea,
+  type InventoryStation,
+} from "@/lib/inventory";
 import { MAX_MAP_ZOOM } from "@/lib/map-context";
 import { withTimeout } from "@/lib/with-timeout";
 import { markerButtonClasses, stationMarkerButton } from "./station-markers";
@@ -304,15 +309,11 @@ export function InventoryPanel({
       ) ? (
         <p className="text-ink-muted">Some station details are outdated or unavailable.</p>
       ) : null}
-      {coverage.map(
-        (entry) =>
-          entry.attribution &&
-          (entry.status === "fresh" || entry.status === "stale") && (
-            <p key={entry.providerId} className="text-ink-muted">
-              {entry.attribution}
-            </p>
-          ),
-      )}
+      {searchedProviders(coverage).map(({ providerId, attribution }) => (
+        <p key={providerId} className="text-ink-muted">
+          {attribution}
+        </p>
+      ))}
     </div>
   );
 }

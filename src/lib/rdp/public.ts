@@ -77,7 +77,7 @@ export function toPublicMeasurement(measure: Measurement): PublicMeasurement {
       precisionMetres: location.precisionMetres,
     },
     locationEvidence:
-evidence && STATION_RECORDS[measure.provider]?.test(evidence) ? evidence : undefined,
+      evidence && STATION_RECORDS[measure.provider]?.test(evidence) ? evidence : undefined,
     parameter: measure.parameter,
     unit: measure.unit,
     datum: measure.datum,

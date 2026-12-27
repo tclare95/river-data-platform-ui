@@ -186,7 +186,7 @@ export const FIXTURE_MEASURES: ReadonlyArray<FixtureMeasure> = [
     },
     providerMeasureId: "4210-156",
     unflagged: true,
-    lagMinutes: 20,
+    lagMinutes: 5,
     sample: (i) => round(0.94 + 0.1 * Math.sin(i / 50), 3),
   },
   {

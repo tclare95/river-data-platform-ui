@@ -127,7 +127,12 @@ const PROVIDER_PLACES: Readonly<Record<string, string>> = {
 };
 
 /** What the national answer covers, or why there is none. */
-function nationalScope(search: NationalSearch, inventory: InventoryView, term: string) {
+function nationalScope(
+  search: NationalSearch,
+  inventory: InventoryView,
+  term: string,
+  published: readonly PublishedStation[],
+) {
   switch (search.status) {
     case "idle":
       if (!term) return undefined;
@@ -148,12 +153,18 @@ function nationalScope(search: NationalSearch, inventory: InventoryView, term: s
           ? `${label} stations as of ${dateFormat.format(new Date(lastVerifiedAt))}`
           : `${label} stations`,
       );
-      const missing = coverage
-        .filter((entry) => !searched.includes(entry))
-        .map(({ providerId, label }) => PROVIDER_PLACES[providerId] ?? label);
+      const places = (entries: typeof coverage) =>
+        entries.map(({ providerId, label }) => PROVIDER_PLACES[providerId] ?? label).join(", ");
+      const missing = coverage.filter((entry) => !searched.includes(entry));
+      // Published gauges are always matched, even where the provider's own station list is not.
+      const partly = missing.filter(({ label }) =>
+        published.some(({ source }) => source.label === label),
+      );
+      const unsearched = missing.filter((entry) => !partly.includes(entry));
       return [
         `Searched ${providers.join(" and ")}`,
-        missing.length > 0 && `Not searched: ${missing.join(", ")}`,
+        partly.length > 0 && `Published gauges only: ${places(partly)}`,
+        unsearched.length > 0 && `Not searched: ${places(unsearched)}`,
         // A reused answer counted the matches of a broader query.
         search.exact && unpositioned && `${unpositioned} more without a map position`,
       ]
@@ -342,7 +353,7 @@ export function MapStationSearch({
                 : total > results.length
                   ? `Showing ${results.length} of ${total} gauges. Refine your search.`
                   : `${matches.length} matching ${matches.length === 1 ? "gauge" : "gauges"}`),
-            nationalScope(national, inventory, term),
+            nationalScope(national, inventory, term, published),
           ]
             .filter(Boolean)
             .join(" · ")}
