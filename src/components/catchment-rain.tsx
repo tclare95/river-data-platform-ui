@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { EmptyState, ErrorState, LoadingState } from "./states";
 import { knownGaps } from "./history/history-controls";
@@ -68,6 +68,9 @@ function RiverHistory({ level, end }: { level: PublicMeasurement; end: string })
 }
 
 type Result = Extract<PublicUpstreamMeasurements, { status: "available" }>;
+type Rainfall = NonNullable<Result["rainfall"]>;
+type SummaryWindow = NonNullable<Rainfall["gaugeSummary"]>["windows"][number];
+
 const reason = {
   sparse: "Sparse or uneven spatial coverage",
   incomplete_trace: "Incomplete upstream trace",
@@ -76,113 +79,247 @@ const reason = {
   timing_uncertain: "Gauge periods cannot be aligned",
   estimated: "Estimated",
 };
-const duration = (hours: number) => (hours === 168 ? "7 days" : hours + " h");
+const PERIODS = [6, 12, 24, 48, 72, 168];
+const HOUR_MS = 3_600_000;
+const duration = (hours: number) => (hours === 168 ? "7 days" : `${hours} hours`);
+
+const windowTime = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "UTC",
+});
+const depth = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
+const mm = (value: number) => `${depth.format(value)} mm`;
+// Rounding down keeps an incomplete share below 100%.
+const percent = (share: number) => `${Math.floor(share * 100 + 1e-9)}%`;
+
+function Figure({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-ink-muted">{label}</dt>
+      <dd className="font-semibold wrap-anywhere tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+function GaugeSummary({
+  summary,
+  window,
+  name,
+}: {
+  summary: NonNullable<Rainfall["gaugeSummary"]>;
+  window: SummaryWindow;
+  name: (id: string) => string;
+}) {
+  const { eligibleGauges, unavailableGauges } = summary;
+  const { reportingGauges, medianMm, minMm, maxMm, wettestMeasurementIds: wettest } = window;
+  const others = [
+    [window.partialGauges, "partial"],
+    [window.silentGauges, "without readings"],
+    [unavailableGauges, "unavailable"],
+  ].flatMap(([count, label]) => (count ? [`${count} ${label}`] : []));
+  return (
+    <>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+        <Figure label="Gauges reported">
+          {reportingGauges} of {eligibleGauges}
+        </Figure>
+        {medianMm !== null ? <Figure label="Gauge median">{mm(medianMm)}</Figure> : null}
+        {minMm !== null && maxMm !== null ? (
+          reportingGauges === 1 ? (
+            <Figure label="Gauge total">{mm(maxMm)}</Figure>
+          ) : (
+            <Figure label="Range">
+              {minMm === maxMm ? mm(maxMm) : `${depth.format(minMm)} to ${mm(maxMm)}`}
+            </Figure>
+          )
+        ) : null}
+        {wettest.length > 0 ? (
+          <Figure label="Wettest gauge">
+            {wettest.length > 2 ? `${wettest.length} gauges tied` : wettest.map(name).join(" and ")}
+          </Figure>
+        ) : null}
+      </dl>
+      {eligibleGauges > 0 ? (
+        <p className="text-ink-muted">
+          {others.length ? `${others.join(" · ")}. ` : ""}
+          {window.completeness !== null
+            ? `${percent(window.completeness)} of expected readings usable. `
+            : ""}
+          {reportingGauges > 0 && window.fractionWithin10Km !== null
+            ? `${percent(window.fractionWithin10Km)} of the catchment is within 10 km of a reporting gauge.`
+            : ""}
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 export function CatchmentRain({ result, level }: { result: Result; level?: PublicMeasurement }) {
+  const periodId = useId();
+  const [hours, setHours] = useState(24);
   const rain = result.rainfall;
   if (!rain) return <EmptyState title="Rainfall analysis unavailable" />;
-  const { area, inventory, end } = rain;
+  const { area, inventory, end, gaugeSummary: summary } = rain;
   const measurements = result.data.flatMap((s) => s.measurements);
+  const name = (id: string) => measurements.find((m) => m.measurementId === id)?.name ?? id;
+  const summaryWindow = summary?.windows.find((w) => w.hours === hours);
+  // Earlier read services state only the shared end.
+  const from = summaryWindow?.from ?? (end && Date.parse(end) - hours * HOUR_MS);
+  const to = summaryWindow?.to ?? end;
+  const gauges = rain.gauges
+    .flatMap((gauge) => {
+      const window = gauge.windows.find((w) => w.hours === hours);
+      return window ? [{ ...gauge, window }] : [];
+    })
+    .sort(
+      (a, b) =>
+        (b.window.totalMm ?? -1) - (a.window.totalMm ?? -1) ||
+        b.window.eligible - a.window.eligible ||
+        name(a.measurementId).localeCompare(name(b.measurementId)),
+    );
+  const estimate =
+    result.networkCoverage.completeness === "complete"
+      ? area?.windows.find((w) => w.hours === hours)
+      : undefined;
+  const verified = gauges.every(
+    ({ window }) => window.convention === "period_start" || window.convention === "period_end",
+  );
   return (
-    <section
-      className="space-y-3 border-t border-line pt-3 text-sm"
-      aria-label="Catchment rainfall"
-    >
-      <h2 className="font-semibold">Catchment rainfall</h2>
-      {end ? (
-        <p>15-minute readings by timestamp, up to but excluding {new Date(end).toUTCString()}.</p>
-      ) : null}
-      <h3 className="font-semibold">Gauge observations</h3>
-      {rain.status === "too_many" ? (
-        <EmptyState title="More than 50 gauges. Analysis unavailable." />
-      ) : !rain.gauges.length && !rain.unavailable.length ? (
-        <EmptyState title="No published gauge observations available inside this catchment" />
-      ) : null}
-      {rain.unavailable.map((key) => (
-        <ErrorState
-          key={key}
-          title={`Rainfall readings unavailable for ${measurements.find((m) => m.measurementId === key)?.name}`}
-        />
-      ))}
-      {rain.gauges.map((g) => {
-        const m = measurements.find((m) => m.measurementId === g.measurementId)!;
-        const weight = area?.weights.find((w) => w.key === g.measurementId);
-        return (
-          <div key={g.measurementId}>
-            <Link className="link" href={measurementPath(g.measurementId)}>
-              {m.name}
-            </Link>{" "}
-            · {g.freshness === "unknown" ? "No recent readings" : g.freshness}
-            {g.latestLabel ? (
-              <p>Latest timestamp · {new Date(g.latestLabel).toUTCString()}</p>
-            ) : null}
-            <table className="w-full text-left tabular-nums">
-              <caption className="sr-only">{m.name} observed rainfall</caption>
-              <thead>
-                <tr>
-                  <th>Period</th>
-                  <th>Depth</th>
-                  <th>Usable intervals</th>
-                </tr>
-              </thead>
-              <tbody>
-                {g.windows.map((w) => (
-                  <tr key={w.hours}>
-                    <th scope="row">{duration(w.hours)}</th>
-                    <td>{w.totalMm === null ? "Incomplete" : w.totalMm + " mm"}</td>
-                    <td>
-                      {w.eligible}/{w.expected}
-                      {w.absent ? " · " + w.absent + " missing" : ""}
-                      {w.ineligible ? " · " + w.ineligible + " excluded" : ""}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="text-ink-muted">
-              {g.windows.every((w) => w.convention === "period_start")
-                ? "Timestamps mark interval starts."
-                : g.windows.every((w) => w.convention === "period_end")
-                  ? "Timestamps mark interval ends."
-                  : "Interval timing unverified or mixed. Totals follow provider timestamps."}{" "}
-              {weight ? "Modelled area share " + (100 * weight.weight).toFixed(1) + "%." : ""}
-            </p>
-          </div>
-        );
-      })}
-      <p>
-        Excluded near the boundary &middot; {rain.uncertain}. Published rain series without verified
-        positions across the catalogue &middot; {rain.unlocated}.
-      </p>
-      <h3 className="font-semibold">Catchment average · estimate</h3>
-      {!area || result.networkCoverage.completeness !== "complete" ? (
-        <EmptyState title="Insufficient coverage for an area estimate" />
-      ) : (
-        <>
+    <section className="space-y-2 border-t border-line pt-2 text-sm" aria-label="Upstream rainfall">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h2 className="font-semibold">Upstream rainfall</h2>
+        {end ? (
+          <>
+            <label htmlFor={periodId} className="sr-only">
+              Rainfall period
+            </label>
+            <select
+              id={periodId}
+              className="min-h-10 rounded-md border border-line-input bg-surface px-2"
+              value={hours}
+              onChange={(event) => setHours(Number(event.target.value))}
+            >
+              {PERIODS.map((value) => (
+                <option key={value} value={value}>
+                  {duration(value)}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : null}
+      </div>
+      <div className="space-y-2" aria-live="polite">
+        {from && to ? (
           <p>
-            {Math.round(area.within10 * 100)}% of the modelled area lies within 10 km of a gauge.
-            <Link className="link" href="/about#rainfall">
-              How the estimate works
-            </Link>
+            {windowTime.format(new Date(from))} to {windowTime.format(new Date(to))} UTC
           </p>
-          {area.windows.every(
-            (w) => w.status === area.windows[0].status && w.estimateMm === null,
-          ) ? (
-            <EmptyState title={reason[area.windows[0].status]} />
-          ) : (
-            area.windows.map((w) => (
-              <p key={w.hours}>
-                {duration(w.hours)} ·{" "}
-                {w.estimateMm === null
-                  ? reason[w.status]
-                  : w.estimateMm < 1
-                    ? "Less than 1 mm"
-                    : "About " + Math.round(w.estimateMm) + " mm"}
-              </p>
-            ))
-          )}
-        </>
-      )}
+        ) : null}
+        {rain.status === "too_many" ? (
+          <EmptyState title="More than 50 gauges. Analysis unavailable." />
+        ) : !rain.gauges.length && !rain.unavailable.length ? (
+          <EmptyState title="No published rain gauges in this catchment" />
+        ) : summary && summaryWindow ? (
+          <GaugeSummary summary={summary} window={summaryWindow} name={name} />
+        ) : null}
+      </div>
+      {gauges.length > 0 || rain.unavailable.length > 0 ? (
+        <table className="w-full text-left tabular-nums">
+          <caption className="sr-only">Gauge totals, {duration(hours)}</caption>
+          <thead>
+            <tr>
+              <th>Gauge</th>
+              <th>Total</th>
+              <th>Readings</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gauges.map(({ measurementId, freshness, latestLabel, window }) => {
+              const weight = area?.weights.find((w) => w.key === measurementId);
+              return (
+                <tr key={measurementId} className="border-t border-line align-top">
+                  <th scope="row" className="py-1 pr-2 font-normal">
+                    <Link className="link" href={measurementPath(measurementId)} prefetch={false}>
+                      {name(measurementId)}
+                    </Link>
+                    {freshness !== "fresh" ? (
+                      <p className="text-ink-muted">
+                        {latestLabel
+                          ? `Stale · last ${windowTime.format(new Date(latestLabel))} UTC`
+                          : "No recent readings"}
+                      </p>
+                    ) : null}
+                    {weight ? (
+                      <p className="text-ink-muted">
+                        Modelled area share {(100 * weight.weight).toFixed(1)}%
+                      </p>
+                    ) : null}
+                  </th>
+                  <td className="py-1 pr-2">
+                    {window.totalMm !== null
+                      ? mm(window.totalMm)
+                      : window.eligible > 0
+                        ? "Partial"
+                        : "No readings"}
+                  </td>
+                  <td className="py-1">
+                    {window.eligible}/{window.expected}
+                    {window.absent ? ` · ${window.absent} missing` : ""}
+                    {window.ineligible ? ` · ${window.ineligible} excluded` : ""}
+                  </td>
+                </tr>
+              );
+            })}
+            {rain.unavailable.map((id) => (
+              <tr key={id} className="border-t border-line align-top">
+                <th scope="row" className="py-1 pr-2 font-normal">
+                  <Link className="link" href={measurementPath(id)} prefetch={false}>
+                    {name(id)}
+                  </Link>
+                </th>
+                <td colSpan={2} className="py-1 text-danger">
+                  Readings unavailable
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {gauges.length > 0 && !verified ? (
+        <p className="text-ink-muted">
+          Interval timing unverified. Totals follow provider timestamps.
+        </p>
+      ) : null}
+      {level && end ? (
+        <RiverHistory key={level.measurementId + end} level={level} end={end} />
+      ) : null}
+      {rain.status === "available" ? (
+        <div>
+          <h3 className="font-semibold">Catchment average · estimate</h3>
+          <p>
+            {!estimate
+              ? "Insufficient coverage for an area estimate"
+              : estimate.estimateMm !== null
+                ? estimate.estimateMm < 1
+                  ? "Less than 1 mm"
+                  : `About ${Math.round(estimate.estimateMm)} mm`
+                : `Unavailable · ${reason[estimate.status]}`}
+          </p>
+          <Link className="link" href="/about#rainfall">
+            How rainfall is calculated
+          </Link>
+        </div>
+      ) : null}
+      {rain.uncertain > 0 ? (
+        <p className="text-ink-muted">Excluded near the boundary · {rain.uncertain}</p>
+      ) : null}
+      {rain.unlocated > 0 ? (
+        <p className="text-ink-muted">
+          Gauges without a verified position, all areas · {rain.unlocated}
+        </p>
+      ) : null}
       <details>
         <summary className="cursor-pointer">
           Discoverable gauges ·{" "}
@@ -224,9 +361,6 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
             ),
           ].join(" ")}
         </p>
-      ) : null}
-      {level && end ? (
-        <RiverHistory key={level.measurementId + end} level={level} end={end} />
       ) : null}
     </section>
   );

@@ -86,6 +86,11 @@ export default function AboutPage() {
             timestamps.
           </p>
           <p>
+            The gauge median is the middle of the complete gauge totals. It describes those gauges,
+            not rainfall across the catchment. Gauges with missing readings have no total. The
+            number of gauges reporting can differ between periods.
+          </p>
+          <p>
             The catchment estimate assigns each grid cell to its nearest gauge inside the boundary
             (the Thiessen method). At least three gauges must each represent 5% or more of the area.
             Sparse coverage, stale readings, gaps or uncertain timing can prevent an estimate. Local
