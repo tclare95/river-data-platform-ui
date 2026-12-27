@@ -34,8 +34,14 @@ export const sameViewName = (a: string, b: string) => fold(a) === fold(b);
 function settle(change: ViewChange, before: AccountViews, current: AccountViews) {
   const was = before.views.find(({ name }) => name === change.key);
   const now = current.views.find(({ name }) => name === change.key);
-  if (change.action === "delete-view")
-    return !now ? "done" : now.query === was?.query ? "retry" : "changed";
+  if (change.action === "delete-view") {
+    if (now) return now.query === was?.query ? "retry" : "changed";
+    // Another device may have renamed it rather than removed it.
+    const renamed = current.views.some(
+      (view) => view.query === was?.query && !before.views.some(({ name }) => name === view.name),
+    );
+    return renamed ? "changed" : "done";
+  }
   const wanted = cleanName(change.name, MAX_VIEW_NAME);
   const query = change.query ?? was?.query;
   if (current.views.some((view) => view.name === wanted && view.query === query)) return "done";

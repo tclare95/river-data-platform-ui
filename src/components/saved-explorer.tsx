@@ -104,8 +104,8 @@ type SavedProps = {
   viewNote: (query: string) => { text: string; blocked?: boolean } | undefined;
   /** A reason the favourite cannot be opened. */
   favouriteNote: (query: string) => string | undefined;
-  /** The favourite's measurements that an account can follow. */
-  followable: (query: string) => readonly { measurementId: string; label: string }[];
+  /** The favourite's measurements that an account can follow, or nothing when the catalogue is unavailable. */
+  followable: (query: string) => readonly { measurementId: string; label: string }[] | undefined;
   onOpenView: (view: SavedItem) => void;
   onOpenFavourite: (query: string) => void;
 };
@@ -129,7 +129,9 @@ function SaveViewForm({
   const [name, setName] = useState("");
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!disabled && (await onSave(name))) setName("");
+    if (disabled || !(await onSave(name))) return;
+    // Keep a name typed while the save was running.
+    setName((current) => (current === name ? "" : current));
   }
   return (
     <form onSubmit={save} className="flex items-end gap-2">
@@ -264,11 +266,19 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
   // An older service has no account views, so the panel stays as it is when signed out.
   const [unsupported, setUnsupported] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, showMessage] = useState({ text: "" });
+  const setMessage = (text: string) => showMessage({ text });
   const [pending, setPending] = useState(false);
-  /** The name of a view that didn't reach the account, offered for this device. */
-  const [unsaved, setUnsaved] = useState<string>();
+  /** A view that didn't reach the account, offered for this device. */
+  const [unsaved, setUnsaved] = useState<SavedItem>();
   const panel = useRef<HTMLDivElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  // The panel scrolls on small screens and can hide the line above the list.
+  useEffect(() => {
+    if (message.text) status.current?.scrollIntoView?.({ block: "nearest" });
+  }, [message]);
+  // The control that had focus can go away with the change it made.
+  const focusPanel = () => panel.current?.focus({ preventScroll: true });
 
   const send = useCallback(
     async (request: ViewRequest): Promise<ViewsResult> => {
@@ -286,8 +296,10 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
   const load = useCallback(async () => {
     const result = await send({ action: "views", key: "" });
     if ("saved" in result) show(result.saved);
-    setUnsupported("code" in result && result.code === "invalid");
-    setLoadError("saved" in result ? "" : result.error);
+    const older = "code" in result && result.code === "invalid";
+    setUnsupported(older);
+    setLoadError("saved" in result || older ? "" : result.error);
+    return "saved" in result || older;
   }, [send]);
   useEffect(() => {
     // State changes only after the answer arrives.
@@ -295,7 +307,11 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
     if (open) void load();
   }, [open, load]);
 
-  if (unsupported) return <DeviceSaved {...props} signedIn />;
+  function saveOnDevice(name: string, query: string) {
+    const result = deviceStore.addView(name, query);
+    setMessage(result === "saved" ? "View saved on this device only" : failures[result]);
+    return result === "saved";
+  }
 
   async function change(request: ViewChange, done: string) {
     if (!saved || pending) return false;
@@ -312,7 +328,7 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
             `Couldn’t save to your account. ${result.error ?? "Try again."}`),
     );
     if (!ok && !accountFailures[result.code] && request.action === "save-view" && !request.key)
-      setUnsaved(request.name);
+      setUnsaved({ name: request.name!, query: request.query! });
     return ok;
   }
 
@@ -340,7 +356,7 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
     );
   const offered = device.status === "ready" ? device.views.filter((view) => !inAccount(view)) : [];
 
-  async function addDeviceViews() {
+  async function addDeviceViews(button: HTMLButtonElement) {
     if (!saved || pending) return;
     setPending(true);
     setUnsaved(undefined);
@@ -368,6 +384,9 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
     }
     setPending(false);
     const left = offered.length - added;
+    // The button goes away once everything is added. Focus stays where the person has moved it since.
+    if (!left && [button, document.body].includes(document.activeElement as HTMLElement))
+      focusPanel();
     setMessage(
       [
         `${added} added to your account.`,
@@ -379,13 +398,16 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
   return (
     <div className="space-y-6">
       <div ref={panel} tabIndex={-1} className="space-y-3">
-        <p role="status">{message}</p>
-        {unsaved !== undefined ? (
+        <p ref={status} role="status">
+          {message.text}
+        </p>
+        {unsaved ? (
           <Button
             onClick={() => {
-              const result = deviceStore.addView(unsaved, window.location.search);
-              setMessage(result === "saved" ? "View saved on this device only" : failures[result]);
-              if (result === "saved") setUnsaved(undefined);
+              if (saveOnDevice(unsaved.name, unsaved.query)) {
+                setUnsaved(undefined);
+                focusPanel();
+              }
             }}
           >
             Save on this device
@@ -394,12 +416,24 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
         {loadError ? (
           <div role="alert" className="flex flex-wrap items-center gap-2">
             <p>{loadError}</p>
-            <Button onClick={() => void load()}>Retry</Button>
+            <Button
+              onClick={async () => {
+                if (await load()) focusPanel();
+              }}
+            >
+              Retry
+            </Button>
           </div>
+        ) : null}
+        {/* One form throughout, so a name typed while the account loads is kept. */}
+        {saved || device.status === "ready" ? (
+          <SaveViewForm
+            disabled={pending}
+            onSave={(name) => (saved ? add(name) : saveOnDevice(name, window.location.search))}
+          />
         ) : null}
         {saved ? (
           <>
-            <SaveViewForm disabled={pending} onSave={add} />
             <ViewList
               title="Account views"
               views={saved.views}
@@ -408,29 +442,31 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
               onOpen={props.onOpenView}
               onRename={async (key, name) => {
                 const ok = await change({ action: "save-view", key, name }, "View renamed");
-                if (ok) panel.current?.focus({ preventScroll: true });
+                if (ok) focusPanel();
                 return ok;
               }}
               onRemove={async (key) => {
-                if (await change({ action: "delete-view", key }, "View removed"))
-                  panel.current?.focus({ preventScroll: true });
+                if (await change({ action: "delete-view", key }, "View removed")) focusPanel();
               }}
               onCancel={() => {
                 setMessage("");
-                panel.current?.focus({ preventScroll: true });
+                focusPanel();
               }}
             />
             {offered.length ? (
-              <Button aria-disabled={pending} onClick={() => void addDeviceViews()}>
+              <Button
+                aria-disabled={pending}
+                onClick={(event) => void addDeviceViews(event.currentTarget)}
+              >
                 {`Add ${offered.length} ${offered.length === 1 ? "view" : "views"} from this browser`}
               </Button>
             ) : null}
           </>
-        ) : loadError ? null : (
+        ) : loadError || unsupported ? null : (
           <p>Loading account views…</p>
         )}
       </div>
-      <DeviceSaved {...props} signedIn hideForm={!loadError || !!saved} />
+      <DeviceSaved {...props} signedIn hideForm title={saved ? "Views on this device" : "Views"} />
     </div>
   );
 }
@@ -443,6 +479,7 @@ function FollowFavourite({
   name: string;
   measurements: ReturnType<SavedProps["followable"]>;
 }): ReactNode {
+  if (!measurements) return null;
   if (!measurements.length)
     return <p className="text-ink-muted">Can’t be followed. Stays on this device.</p>;
   return measurements.map(({ measurementId, label }) => (
@@ -466,7 +503,8 @@ function DeviceSaved({
   onOpenFavourite,
   signedIn,
   hideForm,
-}: SavedProps & { signedIn?: boolean; hideForm?: boolean }) {
+  title = "Views",
+}: SavedProps & { signedIn?: boolean; hideForm?: boolean; title?: string }) {
   const saved = useSaved();
   const [message, setMessage] = useState("");
   const panel = useRef<HTMLDivElement>(null);
@@ -510,7 +548,7 @@ function DeviceSaved({
             </div>
           ) : null}
           <ViewList
-            title={hideForm ? "Views on this device" : "Views"}
+            title={title}
             views={saved.views}
             viewNote={viewNote}
             onOpen={onOpenView}

@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useRef,
   useState,
   useTransition,
   type ReactNode,
@@ -99,6 +100,22 @@ export function ForAccount(props: {
 function SessionAccount({ children, fallback }: Parameters<typeof ForAccount>[0]) {
   const { userId, isLoaded } = useAuth();
   return isLoaded && userId ? children(userId) : fallback;
+}
+
+/** Calls `onChange` when the person signs out, in or switches account. */
+export function AccountChange(props: { onChange: () => void }) {
+  return useContext(Enabled) ? <SessionChange {...props} /> : null;
+}
+function SessionChange({ onChange }: { onChange: () => void }) {
+  const { userId, isLoaded } = useAuth();
+  const shown = useRef<string | null>(undefined);
+  useEffect(() => {
+    if (!isLoaded) return;
+    const current = userId ?? null;
+    if (shown.current !== undefined && shown.current !== current) onChange();
+    shown.current = current;
+  }, [isLoaded, userId, onChange]);
+  return null;
 }
 
 type Props = { action: CommunityAction; target: string };

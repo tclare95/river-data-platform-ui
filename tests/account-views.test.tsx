@@ -3,6 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { accountViews } from "@/app/account/view-actions";
 import { Accounts } from "@/components/community";
+import { MeasurementExplorer } from "@/components/measurement-explorer";
 import { SavedPanel } from "@/components/saved-explorer";
 import type { ViewRequest } from "@/lib/account-views";
 import { deviceStore, SAVED_STORAGE_KEY, viewQuery } from "@/lib/saved";
@@ -15,6 +16,15 @@ vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.useAuth,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignInButton: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+// The Explorer keeps its panels when the map cannot start.
+vi.mock("maplibre-gl", () => ({
+  Map: class {
+    constructor() {
+      throw new Error("no WebGL");
+    }
+  },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/rdp/community", () => ({
@@ -226,7 +236,7 @@ it("keeps this device's views usable when the account can't load, and retries", 
   );
   expect(screen.getByRole("button", { name: "Local" })).toBeVisible();
   await save("Second");
-  expect(screen.getByText("View saved on this device")).toBeVisible();
+  expect(screen.getByText("View saved on this device only")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   await accountList();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -306,4 +316,108 @@ it("works as before when signed out or with a service that has no account views"
   rerender(panel());
   expect(screen.getByRole("button", { name: "Local" })).toBeVisible();
   expect(mocks.post).not.toHaveBeenCalled();
+});
+
+it("keeps the view that failed, even after the Explorer has moved on", async () => {
+  render(panel());
+  await accountList();
+  mocks.post.mockRejectedValue(new Error("down"));
+  await save("Trent");
+  const keep = await screen.findByRole("button", { name: "Save on this device" });
+  window.history.replaceState(null, "", "/?range=24h&a=ea-other");
+  await userEvent.click(keep);
+  expect(localStorage.getItem(SAVED_STORAGE_KEY)).toContain("a=ea-one");
+  expect(document.body).not.toHaveFocus();
+});
+
+it("scrolls each message into view", async () => {
+  const scroll = vi.fn();
+  Object.defineProperty(Element.prototype, "scrollIntoView", { value: scroll, configurable: true });
+  try {
+    accounts.user_one = { version: 1, views: [{ name: "Mine", query: "range=7d" }] };
+    render(panel());
+    await accountList();
+    expect(scroll).not.toHaveBeenCalled();
+    accounts.user_one = { version: 2, views: [{ name: "Mine", query: "range=24h" }] };
+    await userEvent.click(screen.getByRole("button", { name: "Remove Mine" }));
+    const message = await screen.findByText(/changed on another device/);
+    expect(scroll.mock.contexts).toContain(message);
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
+});
+
+it("keeps focus in the panel after adding views and after Retry", async () => {
+  deviceStore.addView("Local", "range=7d");
+  mocks.post.mockRejectedValueOnce(new Error("down"));
+  render(panel());
+  await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await accountList();
+  expect(document.body).not.toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Add 1 view from this browser" }));
+  await screen.findByText("1 added to your account.");
+  expect(document.body).not.toHaveFocus();
+});
+
+it("keeps a name typed while a save runs", async () => {
+  render(panel());
+  await accountList();
+  let go = () => {};
+  mocks.post.mockImplementationOnce(async (body) => {
+    await new Promise<void>((resolve) => (go = resolve));
+    return service(body);
+  });
+  await save("One");
+  const input = screen.getByRole("textbox", { name: "View name" });
+  await userEvent.clear(input);
+  await userEvent.type(input, "Second");
+  await act(async () => go());
+  await screen.findByText("View saved to your account");
+  expect(input).toHaveValue("Second");
+});
+
+it("does not claim to remove a view that another device renamed", async () => {
+  accounts.user_one = { version: 1, views: [{ name: "Mine", query: "range=7d" }] };
+  render(panel());
+  await accountList();
+  accounts.user_one = { version: 2, views: [{ name: "Renamed", query: "range=7d" }] };
+  await userEvent.click(screen.getByRole("button", { name: "Remove Mine" }));
+  expect(await screen.findByText(/changed on another device/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Renamed" })).toBeVisible();
+});
+
+it("can save on this device while the account loads and keeps a half-typed name", async () => {
+  let finish = () => {};
+  mocks.post.mockImplementationOnce(async (body) => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return service(body);
+  });
+  render(panel());
+  await save("Early");
+  expect(screen.getByText("View saved on this device only")).toBeVisible();
+  await userEvent.type(screen.getByRole("textbox", { name: "View name" }), "Half");
+  await act(async () => finish());
+  await accountList();
+  expect(screen.getByRole("textbox", { name: "View name" })).toHaveValue("Half");
+  expect(screen.getByRole("button", { name: "Add 1 view from this browser" })).toBeVisible();
+});
+
+it("clears an opened view's name on sign-out and makes no claim without a catalogue", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+  deviceStore.addFavourite("Two", "station=ea-two");
+  accounts.user_one = { version: 1, views: [{ name: "Private", query: "range=7d" }] };
+  const explorer = () => (
+    <Accounts enabled>
+      <MeasurementExplorer items={[]} catalogueUnavailable />
+    </Accounts>
+  );
+  const { rerender } = render(explorer());
+  await userEvent.click(await screen.findByRole("button", { name: "Saved" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Private" }));
+  expect(await screen.findByText("Private opened")).toBeInTheDocument();
+  expect(screen.queryByText(/Can’t be followed/)).toBeNull();
+  signIn(null);
+  rerender(explorer());
+  expect(screen.queryByText(/Private/)).toBeNull();
+  vi.unstubAllGlobals();
 });
