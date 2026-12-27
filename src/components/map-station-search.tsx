@@ -2,8 +2,11 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "./button";
-import { fold, MAX_QUERY_LENGTH } from "@/lib/discovery";
-import type { InventoryStation } from "@/lib/inventory";
+import { MAX_QUERY_LENGTH } from "@/lib/discovery";
+import { searchedProviders, type InventoryStation } from "@/lib/inventory";
+import { SEARCH_MAX_WORDS, searchRank, searchText, searchWords } from "@/lib/station-search";
+import { classifyStation, stationAvailability } from "@/lib/station-markers";
+import { useNationalSearch, type NationalSearch } from "./national-search";
 import type { InventoryView } from "./inventory-map";
 import { PUBLIC_SOURCES, type PublicMeasurement } from "@/lib/rdp/public";
 
@@ -25,11 +28,13 @@ type SearchStation = {
   name: string;
   river?: string;
   provider?: string;
+  availability: keyof typeof stationAvailability;
   references: string[];
   fields: string[];
 };
 
-const RESULT_LIMIT = 8;
+const RESULT_LIMIT = 20;
+const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 const EMPTY_INVENTORY: readonly InventoryStation[] = [];
 
 function recordReference({ locationEvidence }: PublicMeasurement) {
@@ -42,16 +47,17 @@ function searchStations(
 ): SearchStation[] {
   const byMeasurement = new Map<string, SearchStation>();
   const stations: SearchStation[] = published.map((station) => {
-    const result = {
+    const result: SearchStation = {
       key: station.stationId,
       target: { published: station },
       name: station.name,
       river: station.watercourseName,
       provider: station.source.label,
+      availability: "published",
       references: [
         ...new Set(station.measurements.flatMap((measure) => recordReference(measure) ?? [])),
       ],
-      fields: [] as string[],
+      fields: [],
     };
     for (const { measurementId } of station.measurements) byMeasurement.set(measurementId, result);
     return result;
@@ -79,6 +85,7 @@ function searchStations(
         name: station.name,
         river: station.watercourse,
         provider: PUBLIC_SOURCES[provider]?.label,
+        availability: classifyStation([], station.measures).availability,
         references,
         fields: [],
       });
@@ -92,10 +99,7 @@ function providerScope(inventory: InventoryView) {
     case "ready": {
       const { coverage, truncated } = inventory.data;
       // Attribution marks the providers whose stations the area response can include.
-      const searched = coverage
-        .filter(
-          ({ attribution, status }) => attribution && (status === "fresh" || status === "stale"),
-        )
+      const searched = searchedProviders(coverage)
         .map(({ label }) => label)
         .join(" and ");
       if (!searched) return "Provider stations unavailable";
@@ -115,6 +119,50 @@ function providerScope(inventory: InventoryView) {
   }
 }
 
+/** Where a provider's stations are, so that no match is never read as no station there. */
+const PROVIDER_PLACES: Readonly<Record<string, string>> = {
+  "environment-agency": "England",
+  "natural-resources-wales": "Wales",
+  sepa: "Scotland",
+};
+
+/** What the national answer covers, or why there is none. */
+function nationalScope(search: NationalSearch, inventory: InventoryView, term: string) {
+  switch (search.status) {
+    case "idle":
+      if (!term) return undefined;
+      return searchWords(term).length > SEARCH_MAX_WORDS
+        ? "Use fewer words to search all stations"
+        : "Keep typing to search all stations";
+    case "loading":
+      return undefined;
+    case "unavailable":
+      return "Could not search all stations";
+    case "unsupported":
+      return providerScope(inventory);
+    case "ready": {
+      const { coverage, unpositioned } = search.data;
+      const searched = searchedProviders(coverage);
+      const providers = searched.map(({ label, status, lastVerifiedAt }) =>
+        status === "stale" && lastVerifiedAt
+          ? `${label} stations as of ${dateFormat.format(new Date(lastVerifiedAt))}`
+          : `${label} stations`,
+      );
+      const missing = coverage
+        .filter((entry) => !searched.includes(entry))
+        .map(({ providerId, label }) => PROVIDER_PLACES[providerId] ?? label);
+      return [
+        `Searched ${providers.join(" and ")}`,
+        missing.length > 0 && `Not searched: ${missing.join(", ")}`,
+        // A reused answer counted the matches of a broader query.
+        search.exact && unpositioned && `${unpositioned} more without a map position`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+  }
+}
+
 export function MapStationSearch({
   published,
   inventory,
@@ -127,32 +175,49 @@ export function MapStationSearch({
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  // Enter pressed before the search settled. Typing, moving the highlight or closing cancels it.
+  const submitted = useRef(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // Held by key so that an inventory refresh cannot move the highlight to another gauge.
   const [activeKey, setActiveKey] = useState<string>();
   const area = inventory.status === "ready" ? inventory.data.stations : EMPTY_INVENTORY;
-  const stations = useMemo(() => searchStations(published, area), [published, area]);
-  const term = fold(query).trim().replace(/\s+/g, " ");
+  const {
+    search: national,
+    stations: remembered,
+    first,
+    retry,
+  } = useNationalSearch(open ? query : "");
+  const found = national.status === "ready" ? national.data : undefined;
+  const stations = useMemo(() => {
+    const loaded = new Set(area.map(({ key }) => key));
+    const others = remembered.filter(({ key }) => !loaded.has(key));
+    return searchStations(published, others.length ? [...area, ...others] : area);
+  }, [published, area, remembered]);
+  const term = searchText(query);
   const matches = useMemo(() => {
     if (!term) return [];
-    const words = term.split(" ");
+    const words = searchWords(term);
     return stations
       .flatMap((station) => {
         const { name, river, references, fields } = station;
-        const labels = [name, river ?? "", ...references].map(fold);
-        const text = [...labels, ...fields.map(fold)].join(" ");
-        if (!words.every((word) => text.includes(word))) return [];
-        const rank = labels.includes(term)
-          ? 0
-          : labels.some((label) => label.startsWith(term))
-            ? 1
-            : 2;
-        return [{ station, rank }];
+        const rank = searchRank(words, [name, river ?? "", ...references, ...fields]);
+        return rank === undefined ? [] : [{ station, rank }];
       })
-      .sort((a, b) => a.rank - b.rank || a.station.name.localeCompare(b.station.name));
+      .sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          Number(b.station.availability === "published") -
+            Number(a.station.availability === "published") ||
+          a.station.name.localeCompare(b.station.name),
+      );
   }, [stations, term]);
-  const results = matches.slice(0, RESULT_LIMIT).map(({ station }) => station);
+  const shown = matches.slice(0, RESULT_LIMIT);
+  // National results arriving must not push the highlighted gauge out of the list.
+  const highlighted = matches.find(({ station }) => station.key === activeKey);
+  if (highlighted && !shown.includes(highlighted)) shown[shown.length - 1] = highlighted;
+  const results = shown.map(({ station }) => station);
+  const total = Math.max(matches.length, found && !found.complete ? found.matched : 0);
   const active = results.findIndex(({ key }) => key === activeKey);
   const optionId = (key: string) => `${id}-option-${key}`;
   const activeId = active < 0 ? undefined : optionId(results[active].key);
@@ -173,6 +238,7 @@ export function MapStationSearch({
   }, [activeId]);
 
   function close() {
+    submitted.current = false;
     setOpen(false);
     setQuery("");
     setActiveKey(undefined);
@@ -182,6 +248,16 @@ export function MapStationSearch({
     close();
     onSelect(target);
   }
+
+  // Until the search settles, a lone match may not stay the only one.
+  const settled = national.status !== "loading";
+  const only = settled && activeKey === undefined && matches.length === 1 ? results[0] : undefined;
+  useEffect(() => {
+    if (!submitted.current || !settled) return;
+    submitted.current = false;
+    // After a failed search, keep the error and Retry in view.
+    if (only && national.status !== "unavailable") choose(only);
+  });
 
   return (
     <div
@@ -219,8 +295,8 @@ export function MapStationSearch({
         onSubmit={(event) => {
           event.preventDefault();
           // A highlighted gauge that a refresh removed must not be replaced by another one.
-          const only = activeKey === undefined && matches.length === 1 ? results[0] : undefined;
           const choice = results[active] ?? only;
+          submitted.current = !settled && activeKey === undefined;
           if (choice) choose(choice);
         }}
       >
@@ -241,6 +317,7 @@ export function MapStationSearch({
           value={query}
           maxLength={MAX_QUERY_LENGTH}
           onChange={(event) => {
+            submitted.current = false;
             setQuery(event.target.value);
             setActiveKey(undefined);
           }}
@@ -248,6 +325,7 @@ export function MapStationSearch({
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             event.preventDefault();
             if (!results.length) return;
+            submitted.current = false;
             const step = event.key === "ArrowDown" ? 1 : -1;
             const next = active < 0 && step < 0 ? results.length - 1 : active + step;
             setActiveKey(results[(next + results.length) % results.length].key);
@@ -259,15 +337,34 @@ export function MapStationSearch({
           {[
             term &&
               (!matches.length
-                ? "No matching gauges"
-                : matches.length > RESULT_LIMIT
-                  ? `Showing ${RESULT_LIMIT} of ${matches.length} gauges. Refine your search.`
+                ? (national.status === "ready" || national.status === "unsupported") &&
+                  "No matching gauges"
+                : total > results.length
+                  ? `Showing ${results.length} of ${total} gauges. Refine your search.`
                   : `${matches.length} matching ${matches.length === 1 ? "gauge" : "gauges"}`),
-            providerScope(inventory),
+            nationalScope(national, inventory, term),
           ]
             .filter(Boolean)
             .join(" · ")}
         </p>
+        {national.status === "loading" && (
+          <p aria-hidden className="px-1 pb-1.5 text-ink-muted">
+            Searching all stations…
+          </p>
+        )}
+        <span aria-live="polite" className="sr-only">
+          {national.status === "loading" && first && "Searching all stations"}
+        </span>
+        {national.status === "unavailable" && (
+          <Button
+            onClick={() => {
+              retry();
+              input.current?.focus();
+            }}
+          >
+            Retry
+          </Button>
+        )}
         <ul
           id={id + "-results"}
           role="listbox"
@@ -277,15 +374,17 @@ export function MapStationSearch({
           className="max-h-[min(43dvh,20rem)] overflow-y-auto overscroll-contain"
         >
           {results.map((station) => {
-            const { key, target, name, river, provider, references } = station;
+            const { key, target, name, river, provider, availability, references } = station;
             const { position } = target.published ?? target.inventory;
             const duplicate = matches.some(
-              ({ station: other }) => other !== station && fold(other.name) === fold(name),
+              ({ station: other }) =>
+                other !== station && searchText(other.name) === searchText(name),
             );
             const coordinates = duplicate
               ? `${position.latitude.toFixed(3)}, ${position.longitude.toFixed(3)}`
               : undefined;
             const detail = [
+              stationAvailability[availability],
               river,
               provider,
               references.length && `Ref ${references.join(" / ")}`,
