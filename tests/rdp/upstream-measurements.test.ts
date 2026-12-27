@@ -304,10 +304,15 @@ describe("upstream measurements application route", () => {
       { wettestMeasurementIds: ["ea-other"] },
       { completeness: 1.1 },
       { to: summary.windows[0].from },
+      { wettestMeasurementIds: null },
     ]) {
       const windows = [{ ...summary.windows[0], ...change }, ...summary.windows.slice(1)];
       stub(body({ ...summary, windows }));
-      expect((await GET(request())).status, JSON.stringify(change)).toBe(503);
+      const response = await GET(request());
+      expect(response.status, JSON.stringify(change)).toBe(200);
+      const { rainfall } = (await response.json()).data;
+      expect(rainfall, JSON.stringify(change)).not.toHaveProperty("gaugeSummary");
+      expect(rainfall.gauges).toHaveLength(1);
     }
   });
 

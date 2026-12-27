@@ -2555,7 +2555,10 @@ describe("measurement explorer", () => {
   });
 
   describe("upstream rainfall", () => {
-    const end = "2026-11-19T12:00:00.0000000Z";
+    let end = "";
+    beforeEach(() => {
+      end = "2026-11-19T12:00:00.0000000Z";
+    });
     const hours = [6, 12, 24, 48, 72, 168];
     /** One depth per gauge for every period. Null leaves a gap; undefined has only excluded readings. */
     type Totals = (number | null | undefined)[];
@@ -2654,9 +2657,18 @@ describe("measurement explorer", () => {
       [...region.querySelectorAll("dt")].find((dt) => dt.textContent === label)?.nextSibling
         ?.textContent;
 
+    it.each([
+      ["summer time", "2026-07-01T23:00:00.0000000Z", "1 Jul, 00:00 to 2 Jul, 00:00"],
+      ["the clocks going back", "2026-10-25T12:00:00.0000000Z", "24 Oct, 13:00 to 25 Oct, 12:00"],
+    ])("shows the window in UK time across %s", async (_, to, text) => {
+      end = to;
+      const { panel } = await trace([1, 2]);
+      expect(panel.getByText(text)).toBeVisible();
+    });
+
     it("puts the window and gauge figures first, with each gauge and the level history below", async () => {
       const { fetchView, region, panel } = await trace([0, 4.2, 7.8, 2, null]);
-      expect(panel.getByText("18 Nov, 12:00 to 19 Nov, 12:00 UTC")).toBeVisible();
+      expect(panel.getByText("18 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
       expect(figure(region, "Gauges reported")).toBe("4 of 5");
       expect(figure(region, "Gauge median")).toBe("3.1 mm");
       expect(figure(region, "Range")).toBe("0 to 7.8 mm");
@@ -2671,7 +2683,7 @@ describe("measurement explorer", () => {
         "Partial",
       ]);
       expect(rows[4]).toHaveTextContent("95/96 · 1 missing");
-      expect(rows[4]).toHaveTextContent("Stale · last 19 Nov, 11:00 UTC");
+      expect(rows[4]).toHaveTextContent("Stale · last 19 Nov, 11:00");
       expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
       fireEvent.click(panel.getByText(/Discoverable gauges/));
       expect(panel.getByText(/Unmonitored site/)).toBeVisible();
@@ -2682,7 +2694,7 @@ describe("measurement explorer", () => {
         panel.getByRole("combobox", { name: "Rainfall period" }),
         "7 days",
       );
-      expect(panel.getByText("12 Nov, 12:00 to 19 Nov, 12:00 UTC")).toBeVisible();
+      expect(panel.getByText("12 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
       expect(fetchView).toHaveBeenCalledTimes(3);
     });
 
@@ -2719,7 +2731,7 @@ describe("measurement explorer", () => {
 
     it("keeps individual gauges with a read service that has no summary", async () => {
       const { region, panel } = await trace([4.2, 1], false);
-      expect(panel.getByText("18 Nov, 12:00 to 19 Nov, 12:00 UTC")).toBeVisible();
+      expect(panel.getByText("18 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
       expect(region.querySelector("dl")).toBeNull();
       expect(panel.getByRole("cell", { name: "4.2 mm" })).toBeVisible();
     });

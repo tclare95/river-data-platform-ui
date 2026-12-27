@@ -335,10 +335,13 @@ function parseRainfall(value: unknown) {
   });
   if (new Set(gauges.map((g) => g.measurementId)).size !== gauges.length) fail();
   const unavailable = array(row.unavailable ?? [], 50).map(id);
-  const gaugeSummary =
-    row.gaugeSummary == null
-      ? undefined
-      : parseGaugeSummary(row.gaugeSummary, gauges, unavailable.length);
+  let gaugeSummary: ReturnType<typeof parseGaugeSummary> | undefined;
+  try {
+    if (row.gaugeSummary != null)
+      gaugeSummary = parseGaugeSummary(row.gaugeSummary, gauges, unavailable.length);
+  } catch {
+    // The summary only repeats the gauges, so a bad one is left out and the gauges still show.
+  }
   const a = row.area == null ? null : object(row.area);
   const weights = a
     ? array(a.weights, 50).map((v) => {

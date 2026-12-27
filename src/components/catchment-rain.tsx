@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "reac
 import Link from "next/link";
 import { EmptyState, ErrorState, LoadingState } from "./states";
 import { knownGaps } from "./history/history-controls";
+import { formatTime } from "@/lib/format";
 import { measurementPath } from "@/lib/labels";
 import type { PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
@@ -82,14 +83,6 @@ const reason = {
 const PERIODS = [6, 12, 24, 48, 72, 168];
 const HOUR_MS = 3_600_000;
 const duration = (hours: number) => (hours === 168 ? "7 days" : `${hours} hours`);
-
-const windowTime = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
 const depth = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 const mm = (value: number) => `${depth.format(value)} mm`;
 // Rounding down keeps an incomplete share below 100%.
@@ -167,7 +160,8 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
   const name = (id: string) => measurements.find((m) => m.measurementId === id)?.name ?? id;
   const summaryWindow = summary?.windows.find((w) => w.hours === hours);
   // Earlier read services state only the shared end.
-  const from = summaryWindow?.from ?? (end && Date.parse(end) - hours * HOUR_MS);
+  const from =
+    summaryWindow?.from ?? (end && new Date(Date.parse(end) - hours * HOUR_MS).toISOString());
   const to = summaryWindow?.to ?? end;
   const gauges = rain.gauges
     .flatMap((gauge) => {
@@ -214,7 +208,7 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
       <div className="space-y-2" aria-live="polite">
         {from && to ? (
           <p>
-            {windowTime.format(new Date(from))} to {windowTime.format(new Date(to))} UTC
+            {formatTime(from)} to {formatTime(to)}
           </p>
         ) : null}
         {rain.status === "too_many" ? (
@@ -247,7 +241,7 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
                     {freshness !== "fresh" ? (
                       <p className="text-ink-muted">
                         {latestLabel
-                          ? `Stale · last ${windowTime.format(new Date(latestLabel))} UTC`
+                          ? `Stale · last ${formatTime(latestLabel)}`
                           : "No recent readings"}
                       </p>
                     ) : null}
