@@ -198,6 +198,74 @@ function windows<T>(
   });
 }
 
+function parseGaugeSummary(
+  value: unknown,
+  gauges: readonly {
+    measurementId: string;
+    windows: readonly { eligible: number; totalMm: number | null }[];
+  }[],
+  unavailable: number,
+) {
+  const row = object(value);
+  const eligibleGauges = integer(row.eligibleGauges);
+  if (eligibleGauges !== gauges.length + unavailable || row.unavailableGauges !== unavailable)
+    fail();
+  const share = (value: unknown) => {
+    if (value == null) return null;
+    const number = nonNegative(value);
+    return number <= 1 ? number : fail();
+  };
+  const depth = (value: unknown) => (value == null ? null : nonNegative(value));
+  return {
+    eligibleGauges,
+    unavailableGauges: unavailable,
+    windows: windows(row.windows, (w, hours, i) => {
+      const from = timestamp(w.from);
+      const to = timestamp(w.to);
+      // The counts must describe the gauges listed beside them.
+      const reporting = gauges.filter((g) => g.windows[i].totalMm !== null);
+      const partialGauges = gauges.filter(
+        ({ windows }) => windows[i].totalMm === null && windows[i].eligible > 0,
+      ).length;
+      const silentGauges = gauges.length - reporting.length - partialGauges;
+      const medianMm = depth(w.medianMm);
+      const minMm = depth(w.minMm);
+      const maxMm = depth(w.maxMm);
+      const wettestMeasurementIds = array(w.wettestMeasurementIds, 50).map(id);
+      if (
+        Date.parse(from) >= Date.parse(to) ||
+        w.reportingGauges !== reporting.length ||
+        w.partialGauges !== partialGauges ||
+        w.silentGauges !== silentGauges ||
+        (medianMm !== null) !== reporting.length > 1 ||
+        (minMm !== null) !== reporting.length > 0 ||
+        (maxMm !== null) !== reporting.length > 0 ||
+        (minMm ?? 0) > (medianMm ?? minMm ?? 0) ||
+        (medianMm ?? 0) > (maxMm ?? 0) ||
+        wettestMeasurementIds.some(
+          (key) =>
+            !reporting.some((g) => g.measurementId === key && g.windows[i].totalMm === maxMm),
+        )
+      )
+        fail();
+      return {
+        hours,
+        from,
+        to,
+        reportingGauges: reporting.length,
+        partialGauges,
+        silentGauges,
+        completeness: share(w.completeness),
+        fractionWithin10Km: share(w.fractionWithin10Km),
+        medianMm,
+        minMm,
+        maxMm,
+        wettestMeasurementIds,
+      };
+    }),
+  };
+}
+
 function parseRainfall(value: unknown) {
   const row = object(value);
   const status = oneOf(["available", "too_many"])(row.status);
@@ -266,6 +334,14 @@ function parseRainfall(value: unknown) {
     };
   });
   if (new Set(gauges.map((g) => g.measurementId)).size !== gauges.length) fail();
+  const unavailable = array(row.unavailable ?? [], 50).map(id);
+  let gaugeSummary: ReturnType<typeof parseGaugeSummary> | undefined;
+  try {
+    if (row.gaugeSummary != null)
+      gaugeSummary = parseGaugeSummary(row.gaugeSummary, gauges, unavailable.length);
+  } catch {
+    // The summary only repeats the gauges, so a bad one is left out and the gauges still show.
+  }
   const a = row.area == null ? null : object(row.area);
   const weights = a
     ? array(a.weights, 50).map((v) => {
@@ -317,9 +393,10 @@ function parseRainfall(value: unknown) {
     end: status === "available" ? timestamp(row.end) : null,
     uncertain: integer(row.uncertain),
     unlocated: integer(row.unlocated),
-    unavailable: array(row.unavailable ?? [], 50).map(id),
+    unavailable,
     inventory,
     gauges,
+    gaugeSummary,
     area,
   };
 }

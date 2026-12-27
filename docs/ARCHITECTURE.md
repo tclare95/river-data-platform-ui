@@ -301,6 +301,9 @@ Deploy the compatible read service first. A 400 from an older service retries or
 The server projects observations and weights only for public, position-matched rainfall IDs and
 filters inventory names through the same public provider list as area discovery. Unpublished
 sites provide context only. The platform owns all spatial and temporal eligibility rules.
+The panel opens on the platform's `gaugeSummary` for one period: the shared window, reporting count, gauge median, range
+and wettest gauge, then each gauge. The browser never derives these figures. An older service without the field shows the
+individual gauges only. A station whose completed trace is still loaded links to the panel without tracing again.
 When tracing a selected level station, the catchment panel reads the existing seven-day history
 endpoint at the same exclusive UTC hour and reuses the gap-aware chart. Changing the selection
 cancels the chart read. Forecast services are independent.
