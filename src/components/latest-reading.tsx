@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatNumber, formatPeriod, formatTime } from "@/lib/format";
+import { ageInDays, formatNumber, formatPeriod, formatTime } from "@/lib/format";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 
 export function Time({ value }: { value: string }) {
@@ -18,6 +18,8 @@ export type LatestView =
       /** Sentence lead for `when` on its own line: "Observed " or "Total ". */
       lead: string;
       freshness: PublicLatest["freshness"];
+      /** The time stated in `when`, or `null` when RDP gives none. */
+      time: string | null;
       quality: string | null;
     };
 
@@ -55,6 +57,7 @@ export function describeLatest(
       when,
       lead: "Total ",
       freshness: latest.freshness,
+      time: periodEnd ?? latest.label,
       quality: latest.quality,
     };
   }
@@ -70,6 +73,7 @@ export function describeLatest(
     ),
     lead: "Observed ",
     freshness: latest.freshness,
+    time: latest.observedAt,
     quality: latest.quality,
   };
 }
@@ -97,6 +101,7 @@ export function LatestLine({
     return <span className="text-ink-muted">Latest reading unavailable</span>;
   if (view.state === "no_observations")
     return <span className="text-ink-muted">No latest reading</span>;
+  const age = view.freshness !== "fresh" && view.time ? ageInDays(view.time) : null;
   return (
     <span>
       {view.value ? (
@@ -109,6 +114,8 @@ export function LatestLine({
         <span className="whitespace-nowrap">
           <span className="text-ink-muted"> · </span>
           <span className="font-medium text-ink">{FRESHNESS_LABEL[view.freshness]}</span>
+          {/* The server and the browser can count a different day. */}
+          {age ? <span suppressHydrationWarning>{` · ${age}`}</span> : null}
         </span>
       ) : null}
     </span>

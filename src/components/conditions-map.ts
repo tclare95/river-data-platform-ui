@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { formatNumber } from "@/lib/format";
+import { ageInDays, formatNumber } from "@/lib/format";
 import {
   isRecentReading,
   supportsObservationSummary,
@@ -52,7 +52,7 @@ function conditionsLabel(measurement: PublicMeasurement, data: SummaryResponse |
   const interval = measurement.expectedIntervalSeconds * 1000;
   const now = Date.now();
   if (latest.freshness === "stale" || now - epochMs(latest.observedAt) > 2 * interval) {
-    return `${value} · Stale`;
+    return `${value} · ${ageInDays(latest.observedAt) ?? "Stale"}`;
   }
   if (latest.freshness === "unknown") return `${value} · Freshness unknown`;
   const summary = data?.summary;

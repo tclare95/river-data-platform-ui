@@ -371,10 +371,9 @@ export function MeasurementExplorer({
             followable={(query) => {
               if (catalogueUnavailable) return undefined;
               const { station } = readMapContext(new URLSearchParams(query));
-              // RDP accepts follows for Environment Agency measurements only.
               return items.flatMap(
                 ({ measurement: { stationId, measurementId, parameter, source } }) =>
-                  stationId === station && source.label === "Environment Agency"
+                  stationId === station && source.followable
                     ? [{ measurementId, label: parameterLabel(parameter) }]
                     : [],
               );

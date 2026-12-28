@@ -220,7 +220,10 @@ describe("measurement explorer", () => {
   let items: OverviewItem[];
   beforeEach(async () => {
     window.history.replaceState(null, "", "/");
-    items = await fixtureItems();
+    // The Welsh fixtures have map positions of their own; these tests place the English ones.
+    items = (await fixtureItems()).filter(
+      ({ measurement }) => measurement.source.label === "Environment Agency",
+    );
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>().mockImplementation(async (url) => historyResponse(url)),
@@ -1216,6 +1219,25 @@ describe("measurement explorer", () => {
     key: `environment-agency:${reference}`,
     stationReference: reference,
     watercourse,
+  });
+
+  it("says when only a provider's mapped gauges were searched", async () => {
+    addPublishedPositions();
+    const label = "natural-resources-wales";
+    const welsh = items.map((item) => ({
+      ...item,
+      measurement: { ...item.measurement, source: { label, attribution: label } },
+    }));
+    nationalStations(() => nationalResponse([]));
+    const user = userEvent.setup();
+    render(<MeasurementExplorer items={welsh} initialQuery={{ q: "", type: null }} />);
+    const { search, input } = await openSearch();
+    await user.type(input, "zzzz");
+    await waitFor(() =>
+      expect(search.getByRole("status")).toHaveTextContent(
+        "Mapped gauges only: Wales · Not searched: Scotland",
+      ),
+    );
   });
 
   it("finds a gauge anywhere, selects it like a marker and never traces", async () => {

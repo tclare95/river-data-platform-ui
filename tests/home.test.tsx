@@ -54,7 +54,7 @@ describe("home page", () => {
 
   it("counts published measurements and stations", async () => {
     await renderHome();
-    expect(screen.getByText("7 measurements at 6 stations")).toBeInTheDocument();
+    expect(screen.getByText("9 measurements at 8 stations")).toBeInTheDocument();
   });
 
   it("groups measurements under their station", async () => {
@@ -70,6 +70,8 @@ describe("home page", () => {
       "Church Wilne",
       "Kegworth",
       "Stone",
+      "Glan Teifi",
+      "Corwen",
     ]);
     const shardlow = within(section).getByRole("heading", { name: "Shardlow" }).closest("li")!;
     expect(
@@ -130,7 +132,7 @@ describe("home page", () => {
     await renderHome({ q: ["a", "b"], type: "turbidity" });
     expect(screen.getByRole("searchbox")).toHaveValue("");
     expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
-    expect(screen.getByText("7 measurements at 6 stations")).toBeInTheDocument();
+    expect(screen.getByText("9 measurements at 8 stations")).toBeInTheDocument();
   });
 
   it("shows an error state, not values, when the catalogue or configuration fails", async () => {
@@ -152,7 +154,7 @@ describe("home page", () => {
     });
     getClient = () => client;
     const section = await renderHome();
-    expect(within(section).getAllByText("Latest reading unavailable")).toHaveLength(7);
+    expect(within(section).getAllByText("Latest reading unavailable")).toHaveLength(9);
     expect(section.textContent).not.toMatch(READING);
   });
 

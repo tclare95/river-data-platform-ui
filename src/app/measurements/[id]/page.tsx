@@ -277,7 +277,9 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
       {back}
       <div className="mt-4">
         <PageHeader title={`${measurement.name} ${type.toLowerCase()}`} description={summary} />
-        <MeasurementAction action="follow" target={measurement.measurementId} />
+        {measurement.source.followable ? (
+          <MeasurementAction action="follow" target={measurement.measurementId} />
+        ) : null}
       </div>
       {mode === "fixture" ? <FixtureNote className="mt-4" /> : null}
 
