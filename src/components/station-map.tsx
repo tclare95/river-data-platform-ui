@@ -93,6 +93,8 @@ type Trace = {
 
 const formatArea = new Intl.NumberFormat("en-GB", { maximumSignificantDigits: 6 });
 
+/** Half a selected marker with its outline, and a little space. */
+const MARKER_REACH = 24;
 const SLOW_TRACE_MS = 4_000;
 // Longer than the route's 30 s limit, so its own answer normally arrives first.
 const TRACE_TIMEOUT_MS = 35_000;
@@ -212,9 +214,13 @@ export function StationMap({
       const { longitude, latitude } = initialStation.position;
       return { center: [longitude, latitude] as TracePoint, zoom: LOCATION_ZOOM };
     }
+    if (initialContext.inventoryPosition)
+      return { center: initialContext.inventoryPosition, zoom: LOCATION_ZOOM };
     if (initialTrace) return { center: initialTrace.point, zoom: LOCATION_ZOOM };
     return { bounds: GB_BOUNDS, fitBoundsOptions: { padding: 20, duration: 0 } };
   });
+  // A shared link's gauge counts as just chosen, unless the link also sets the map position.
+  const revealGauge = useRef(!initialView);
   const [styleReady, setStyleReady] = useState(false);
   const [renderer, setRenderer] = useState<{
     map: MapLibreMap;
@@ -296,6 +302,7 @@ export function StationMap({
       select(undefined);
       showStationPanel(inventoryKey === station.key);
       setCollapsed(false);
+      revealGauge.current = true;
       setInventorySelection({ key: station.key, station });
     },
     [cancelTrace, inventoryKey, selectedId, showStationPanel],
@@ -310,6 +317,7 @@ export function StationMap({
       cancelTrace();
       setInventorySelection(undefined);
       setCollapsed(false);
+      revealGauge.current = true;
       select(stationId);
     },
     [cancelTrace, inventoryKey, selectedId, showStationPanel],
@@ -1047,6 +1055,34 @@ export function StationMap({
   });
 
   const activeStation = inventorySelected ?? selected;
+  // A gauge just chosen can sit under its own panel. Move the map only then, and only as far as needed.
+  useEffect(() => {
+    const panel = document.getElementById(detailsId);
+    const card = panel?.firstElementChild?.getBoundingClientRect();
+    if (!revealGauge.current || !map || !activeStation || !panel || !card) return;
+    revealGauge.current = false;
+    const frame = map.getContainer().getBoundingClientRect();
+    const { x, y } = map.project([
+      activeStation.position.longitude,
+      activeStation.position.latitude,
+    ]);
+    const left = frame.left + x;
+    const top = frame.top + y;
+    if (
+      left + MARKER_REACH <= card.left ||
+      left - MARKER_REACH >= card.right ||
+      top + MARKER_REACH <= card.top ||
+      top - MARKER_REACH >= card.bottom
+    )
+      return;
+    // The panel sits below the map's middle on a phone and to the right elsewhere.
+    const beside = card.left - frame.left > frame.width / 3;
+    map.panBy(
+      beside
+        ? [left + MARKER_REACH - card.left, 0]
+        : [0, top + MARKER_REACH - panel.getBoundingClientRect().top],
+    );
+  });
   const awaitingInventory =
     !inventorySettled || (!!lookupBbox && inventoryLookup?.key !== inventoryKey);
   const inventoryUnavailable =

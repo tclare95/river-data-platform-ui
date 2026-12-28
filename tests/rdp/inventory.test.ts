@@ -211,6 +211,14 @@ describe("national station search", () => {
     ...more,
   });
 
+  it("tells apart rain gauges that the provider does not name", async () => {
+    const unnamed = { ...station("3066"), label: "Rainfall station", relationship: "text_match" };
+    const transport = vi.fn<RdpTransport>().mockResolvedValue(answer({ stations: [unnamed] }));
+    vi.mocked(getRdpClient).mockReturnValue(client(transport));
+    const { data } = await (await request("q=rainfall")).json();
+    expect(data.stations[0].name).toBe("Rainfall station ref-3066");
+  });
+
   it("makes one bounded read and returns a shared, public answer", async () => {
     const transport = vi.fn<RdpTransport>().mockResolvedValue(answer());
     vi.mocked(getRdpClient).mockReturnValue(client(transport));

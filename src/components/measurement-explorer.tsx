@@ -80,10 +80,11 @@ export function MeasurementExplorer({
   initialState?: ExplorerState;
   catalogueUnavailable?: boolean;
 }) {
-  // The router can restore a cached server payload whose query predates native history updates.
+  // The router can restore a cached server payload whose query predates native history updates. A link from another page
+  // renders this one before the address changes, so only then is the server's query the right one.
   const [state, setState] = useState(() =>
     restoreSelection(
-      typeof window === "undefined"
+      typeof window === "undefined" || (initialState && window.location.pathname !== "/")
         ? (initialState ?? { ...readExplorerState({}), query: initialQuery })
         : readExplorerState(new URLSearchParams(window.location.search)),
       items,
