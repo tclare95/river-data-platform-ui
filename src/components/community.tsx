@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,6 +17,15 @@ import {
 } from "react";
 import { changeMeasurement } from "@/app/account/actions";
 import type { CommunityAction } from "@/lib/community";
+import {
+  changeFollow,
+  getFollows,
+  giveFollows,
+  keepFollows,
+  loadFollows,
+  needFollows,
+  subscribeFollows,
+} from "@/lib/follows";
 import { Button } from "./button";
 import { NavLink } from "./nav-link";
 
@@ -87,6 +97,10 @@ function Sessions({ children }: { children: ReactNode }) {
   const onFail = useCallback(() => setFailed(true), []);
   const isLoaded = reported ? reported.isLoaded : needed === false;
   const userId = reported?.userId ?? null;
+  // Before paint, so one account's follows never show for the next.
+  useLayoutEffect(() => {
+    if (isLoaded) keepFollows(userId);
+  }, [isLoaded, userId]);
   const signInState = failed ? "failed" : requests > 0 && !reported ? "opening" : "idle";
   const session = useMemo(
     () => ({ isLoaded, userId, signIn, signInState }) as const,
@@ -156,13 +170,26 @@ function SessionNav() {
 }
 
 /** Hides one account's data when another tab signs out or switches account. Clerk refreshes only the tab that did it. */
-export function AccountSession({ userId, children }: { userId: string; children: ReactNode }) {
+export function AccountSession({
+  userId,
+  following,
+  children,
+}: {
+  userId: string;
+  /** The follows this page shows, so that nothing reads them again. */
+  following: readonly string[];
+  children: ReactNode;
+}) {
   const { userId: current, isLoaded } = useSession();
   const router = useRouter();
   const changed = isLoaded && current !== userId;
   useEffect(() => {
     if (changed) router.refresh();
   }, [changed, current, router]);
+  const mine = isLoaded && current === userId;
+  useEffect(() => {
+    if (mine) giveFollows(userId, following);
+  }, [mine, userId, following]);
   return changed ? (
     <p role="status" className="mt-6">
       Your account changed. Refresh the page.
@@ -180,16 +207,25 @@ const labels = {
   reject: "Reject",
 };
 
-/** Renders `children` for the signed-in account, and `fallback` when signed out or without accounts. */
+/**
+ * Renders `children` for the signed-in account, and `fallback` when signed out or without accounts. Until that is known
+ * it renders `pending`, or `fallback` if there is none.
+ */
 export function ForAccount(props: {
   children: (userId: string) => ReactNode;
   fallback: ReactNode;
+  pending?: ReactNode;
 }) {
   return useContext(Session) ? <SessionAccount {...props} /> : props.fallback;
 }
-function SessionAccount({ children, fallback }: Parameters<typeof ForAccount>[0]) {
+function SessionAccount({
+  children,
+  fallback,
+  pending = fallback,
+}: Parameters<typeof ForAccount>[0]) {
   const { userId, isLoaded } = useSession();
-  return isLoaded && userId ? children(userId) : fallback;
+  if (!isLoaded) return pending;
+  return userId ? children(userId) : fallback;
 }
 
 /** Calls `onChange` when the person signs out, in or switches account. */
@@ -215,9 +251,70 @@ function SessionAction(props: Props) {
   const { userId, isLoaded } = useSession();
   if (!isLoaded) return null;
   if (!userId) return <SignIn>Sign in to {labels[props.action].toLowerCase()}</SignIn>;
-  return <Save key={userId + props.target} {...props} />;
+  const key = userId + props.target;
+  if (props.action === "follow")
+    return <FollowButton key={key} userId={userId} target={props.target} />;
+  return <Save key={key} userId={userId} {...props} />;
 }
-function Save({ action, target }: Props) {
+
+/** Follows or unfollows. Every one on the page shares the same list. */
+function FollowButton({ userId, target }: { userId: string; target: string }) {
+  const shared = useSyncExternalStore(subscribeFollows, getFollows, () => null);
+  const follows = shared?.userId === userId ? shared : null;
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<string>();
+  const [changed, setChanged] = useState(false);
+  useEffect(() => needFollows(userId), [userId]);
+
+  const following = follows?.status === "ready" && follows.keys.has(target);
+  const change = () =>
+    start(async () => {
+      setMessage(undefined);
+      const error = await changeFollow(userId, following ? "unfollow" : "follow", target);
+      setMessage(error);
+      setChanged(!error);
+    });
+  const failed = follows?.status === "failed";
+  const ready = follows?.status === "ready";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span role="status" className="text-sm empty:hidden">
+        {failed
+          ? "Couldn’t check whether you follow this"
+          : following
+            ? "Following"
+            : ready && changed
+              ? "Unfollowed"
+              : null}
+      </span>
+      {/* One button throughout, and aria-disabled, so that it keeps keyboard focus. */}
+      <Button
+        aria-disabled={pending || (!ready && !failed)}
+        onClick={() => {
+          if (pending) return;
+          if (failed) void loadFollows(userId);
+          else if (ready) change();
+        }}
+      >
+        {pending
+          ? "Saving…"
+          : failed
+            ? "Retry"
+            : !ready
+              ? "Checking…"
+              : following
+                ? "Unfollow"
+                : "Follow"}
+      </Button>
+      {message && (
+        <span role="alert" className="text-sm text-danger">
+          {message}
+        </span>
+      )}
+    </span>
+  );
+}
+function Save({ action, target, userId }: Props & { userId: string }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string>();
   const [saved, setSaved] = useState(false);
@@ -237,6 +334,10 @@ function Save({ action, target }: Props) {
         onClick={() =>
           start(async () => {
             try {
+              if (action === "unfollow") {
+                const error = await changeFollow(userId, action, target);
+                return error ? setMessage(error) : setSaved(true);
+              }
               const result = await changeMeasurement(action, target);
               if ("error" in result) setMessage(result.error);
               else setSaved(true);

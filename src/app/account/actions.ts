@@ -13,7 +13,15 @@ export async function changeMeasurement(action: CommunityAction, key: string) {
   const result = await community(action, key);
   if ("error" in result) return result;
   revalidatePath("/account");
-  return { saved: true };
+  return { userId: result.userId, following: result.account.following.map((item) => item.key) };
+}
+
+/** The session decides whose follows these are. A different `shownTo` is refused. */
+export async function accountFollows(shownTo: string) {
+  const result = await community("list");
+  if ("error" in result) return result;
+  if (result.userId !== shownTo) return { error: "Your account changed. Refresh the page." };
+  return { following: result.account.following.map((item) => item.key) };
 }
 
 /** The session decides whose account is deleted. A different `shownTo` refuses it. */

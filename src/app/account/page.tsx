@@ -84,7 +84,10 @@ export default async function AccountPage() {
       {"error" in result ? (
         <ErrorState className="mt-6" title={result.error} />
       ) : (
-        <AccountSession userId={result.userId}>
+        <AccountSession
+          userId={result.userId}
+          following={result.account.following.map((item) => item.key)}
+        >
           <Group title="Following" mode="following" items={result.account.following} />
           <Group title="Collection requests" mode="requests" items={result.account.requests} />
           {result.account.review && (

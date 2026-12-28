@@ -50,8 +50,12 @@ async function service(body: string) {
   sent.push(request);
   const account = stored(request.subject);
   if (request.action === "views") return Response.json(account);
-  if (request.action === "follow")
-    return Response.json({ following: [], requests: [], review: null });
+  if (request.action === "list" || request.action === "follow")
+    return Response.json({
+      following: request.key ? [{ key: request.key }] : [],
+      requests: [],
+      review: null,
+    });
   if (request.version !== account.version)
     return Response.json({ error: "conflict", ...account }, { status: 409 });
   const { key, name, query } = request;
@@ -278,10 +282,10 @@ it("offers each measurement of a favourite and says when none can be followed", 
   render(panel());
   await accountList();
   expect(screen.getByText("Can’t be followed. Stays on this device.")).toBeVisible();
-  expect(actions()).toEqual(["views"]);
+  expect(actions().toSorted()).toEqual(["list", "views"]);
   const flow = within(screen.getByRole("group", { name: "Two Flow" }));
-  await userEvent.click(flow.getByRole("button", { name: "Follow" }));
-  expect(await flow.findByText(/Saved/)).toBeVisible();
+  await userEvent.click(await flow.findByRole("button", { name: "Follow" }));
+  expect(await flow.findByRole("button", { name: "Unfollow" })).toBeVisible();
   expect(sent.at(-1)).toMatchObject({ action: "follow", key: "ea-two-flow" });
 });
 
