@@ -150,6 +150,19 @@ describe("My Rivers", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Gauges" })).toBeInTheDocument();
   });
 
+  it("credits each provider shown once, from the gauges' own source", async () => {
+    const attribution = "Contains Natural Resources Wales information.";
+    const source = { label: "Natural Resources Wales", attribution };
+    gauges = [...gauges, gauge("teifi", "Afon Teifi", 0.1, { measurement: { source } })];
+    await show([...all, follow("teifi")]);
+    expect(await screen.findByText(`Contains EA data. ${attribution}`)).toBeVisible();
+    cleanup();
+    gauges = gauges.slice(-1);
+    await show([follow("teifi")]);
+    expect(await screen.findByText(attribution)).toBeVisible();
+    expect(screen.queryByText(/EA data/)).toBeNull();
+  });
+
   it("shares one card between measurements at a station", async () => {
     gauges = [
       gauge("greta", "River Greta", 0.05),
