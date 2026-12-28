@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <PageMain>
       <PageHeader title="Privacy" />
-      <div className="mt-6 max-w-copy space-y-7 leading-relaxed [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_p+p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5">
+      <div className="mt-6 max-w-copy space-y-7 leading-relaxed [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_p+p]:mt-2 [&_ul+p]:mt-3 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5">
         <section>
           <h2>Who we are</h2>
           <p>{controller} runs this site and decides how your data is used.</p>
@@ -140,7 +140,8 @@ export default function PrivacyPage() {
           </ul>
           <p>Favourites and views on your device stay until you remove them.</p>
           <p>
-            Until you delete them, we keep follows, requests and saved views with no time limit.
+            If you keep your account, your follows, requests and saved views don’t expire. When you
+            unfollow a measurement, the earlier list stays on record until you delete your account.
           </p>
         </section>
       </div>
