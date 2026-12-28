@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRdpClient, type RdpClient } from "@/lib/rdp/client";
 import { RdpError } from "@/lib/rdp/errors";
 import { createFixtureTransport } from "@/lib/rdp/fixture";
@@ -45,7 +45,11 @@ function fact(term: string) {
 }
 
 describe("measurement detail page", () => {
-  beforeEach(() => useClient());
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    useClient();
+  });
+  afterEach(() => vi.useRealTimers());
 
   it("shows a fresh reading with observed and checked times, unit, datum and source", async () => {
     await renderDetail("ea-colwick-level");

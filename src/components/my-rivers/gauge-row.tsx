@@ -7,6 +7,7 @@ import { hasCurrentChanges } from "@/lib/history/observation-summary";
 import { measurementPath, parameterLabel, qualityLabel } from "@/lib/labels";
 import { mapSelectionParams, type MapContext } from "@/lib/map-context";
 import type { Gauge } from "@/lib/my-rivers";
+import { epochMs } from "@/lib/rdp/contract";
 import { freshnessAt, type InstantReading, type RainReading } from "@/lib/rdp/gauge-reading";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
@@ -54,7 +55,7 @@ function InstantValues({
       />
       {changes ? (
         <div className="mt-1 flex flex-wrap gap-x-4 text-sm tabular-nums">
-          {freshnessAt(reading, measurement.expectedIntervalSeconds, now) === "stale" ? (
+          {now - epochMs(reading.observedAt) > 2 * measurement.expectedIntervalSeconds * 1000 ? (
             <p className="text-ink-muted">Change to {formatClock(reading.observedAt)}</p>
           ) : null}
           <dl className="flex flex-wrap gap-x-4">

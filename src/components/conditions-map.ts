@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { ageInDays, formatNumber } from "@/lib/format";
+import { ageInDays, formatClock, formatNumber } from "@/lib/format";
+import { shownFreshness } from "@/lib/freshness";
 import {
   isRecentReading,
   supportsObservationSummary,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/history/observation-summary";
 import { epochMs } from "@/lib/rdp/contract";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
+import { noteResponseTime, serverNow } from "@/lib/server-clock";
 import type { StationFilters } from "@/lib/station-markers";
 import { withTimeout } from "@/lib/with-timeout";
 
@@ -50,11 +52,19 @@ function conditionsLabel(measurement: PublicMeasurement, data: SummaryResponse |
     return "Reading unavailable";
   const value = formatNumber(latest.value, measurement.unit);
   const interval = measurement.expectedIntervalSeconds * 1000;
-  const now = Date.now();
-  if (latest.freshness === "stale" || now - epochMs(latest.observedAt) > 2 * interval) {
-    return `${value} · ${ageInDays(latest.observedAt) ?? "Stale"}`;
+  const now = serverNow();
+  const freshness = shownFreshness(
+    { freshness: latest.freshness, time: latest.observedAt, usable: true },
+    measurement.expectedIntervalSeconds,
+    now,
+  );
+  if (freshness === "stale")
+    return `${value} · ${ageInDays(latest.observedAt, now ?? undefined) ?? "Stale"}`;
+  if (freshness === "unknown") return `${value} · Freshness unknown`;
+  // A trend carries no time. Where the reading is too old for one, or may be, say when it was read instead.
+  if (now === null || now - epochMs(latest.observedAt) > 2 * interval) {
+    return `${value} · ${formatClock(latest.observedAt)}`;
   }
-  if (latest.freshness === "unknown") return `${value} · Freshness unknown`;
   const summary = data?.summary;
   const trend =
     summary?.status === "available" && isRecentReading(latest, interval, now)
@@ -175,6 +185,7 @@ export function useConditionsMap(
               data = await withTimeout(request.signal, SUMMARY_TIMEOUT_MS, async (signal) => {
                 const url = `/api/measurements/${encodeURIComponent(id)}/summary`;
                 const response = await fetch(url, { signal });
+                noteResponseTime(response);
                 return response.ok ? ((await response.json()) as SummaryResponse) : null;
               });
             } catch {

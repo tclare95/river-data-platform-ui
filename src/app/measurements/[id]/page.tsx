@@ -123,12 +123,14 @@ function LatestSection({
   measurement,
   latest,
   checkedAt,
+  now,
 }: {
   measurement: PublicMeasurement;
   latest: PublicLatest | null;
   checkedAt: string | null;
+  now: number;
 }) {
-  const view = describeLatest(measurement, latest);
+  const view = describeLatest(measurement, latest, now);
   const heading = (text: string) => (
     <h2 id="latest" className="text-lg font-semibold tracking-tight">
       {text}
@@ -255,7 +257,7 @@ export default async function MeasurementPage({ params, searchParams }: Props) {
   const rainfall = measurement.kind === "period_total";
   const latestSection = (
     <div className="mt-8 max-w-copy">
-      <LatestSection measurement={measurement} latest={latest} checkedAt={checkedAt} />
+      <LatestSection measurement={measurement} latest={latest} checkedAt={checkedAt} now={now} />
       {supportsObservationSummary(measurement) ? (
         <section aria-labelledby="recent-changes" className="mt-4 space-y-2">
           <h2 id="recent-changes" className="text-lg font-semibold tracking-tight">

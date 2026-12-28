@@ -60,6 +60,7 @@ export default function AboutPage() {
             checks show when we last asked for data. Times are UK local time unless marked UTC.
           </p>
           <p>
+            A reading is stale after 90 minutes, or after two reporting intervals if that is longer.
             Stale readings show the last known value. Unknown freshness means we can’t tell how
             current it is. A new measurement can have no readings yet. Unavailable means we couldn’t
             retrieve the data.
@@ -99,8 +100,10 @@ export default function AboutPage() {
           <p>
             The catchment estimate assigns each grid cell to its nearest gauge inside the boundary
             (the Thiessen method). At least three gauges must each represent 5% or more of the area.
-            Sparse coverage, stale readings, gaps or uncertain timing can prevent an estimate. Local
-            storms and elevation differences can still affect accuracy.
+            Every gauge used must have a reading from the last 30 minutes, so one late gauge leaves
+            the estimate unavailable, even before that gauge is labelled stale. Sparse coverage,
+            gaps or uncertain timing can also prevent an estimate. Local storms and elevation
+            differences can still affect accuracy.
           </p>
           <p>
             Gauge charts add valid rainfall depths in millimetres. Counts show how many expected

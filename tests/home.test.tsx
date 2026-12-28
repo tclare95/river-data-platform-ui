@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRdpClient, type RdpClient } from "@/lib/rdp/client";
 import { RdpError } from "@/lib/rdp/errors";
 import { createFixtureTransport } from "@/lib/rdp/fixture";
@@ -39,7 +39,9 @@ function row(station: string, type: string) {
 const READING = /\d\s*(mASD|mm|m3\/s)\b/;
 
 describe("home page", () => {
+  afterEach(() => vi.useRealTimers());
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     window.history.replaceState(null, "", "/");
     const client = fixtureClient();
     getClient = () => client;

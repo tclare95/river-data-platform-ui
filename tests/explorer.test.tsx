@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INVENTORY_DEBOUNCE_MS } from "@/components/inventory-map";
 import type { InventoryArea, InventorySearch, InventoryStation } from "@/lib/inventory";
+import { ServerClock } from "@/components/server-clock";
+import { forgetServerTime, noteServerTime } from "@/lib/server-clock";
 import { MeasurementExplorer } from "@/components/measurement-explorer";
 import { loadChartHistory, type HistoryResult } from "@/lib/history/load";
 import { rangeWindow } from "@/lib/history/range";
@@ -242,6 +244,7 @@ describe("measurement explorer", () => {
     mapMock.addLayer.mockClear();
   });
   afterEach(() => {
+    forgetServerTime();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -288,13 +291,21 @@ describe("measurement explorer", () => {
     // Shardlow and Kegworth from the RDP #129 catalogue example.
     for (const { measurement } of items) {
       if (measurement.measurementId === "ea-shardlow-level") {
-        measurement.position = { longitude: -1.335368, latitude: 52.865431, precisionMetres: 10 };
+        measurement.position = {
+          longitude: -1.335368,
+          latitude: 52.865431,
+          precisionMetres: 10,
+        } as const;
         measurement.watercourseName = "River Trent";
         measurement.locationEvidence =
           "https://environment.data.gov.uk/flood-monitoring/id/stations/4007";
       }
       if (measurement.name === "Kegworth") {
-        measurement.position = { longitude: -1.273539, latitude: 52.831898, precisionMetres: 10 };
+        measurement.position = {
+          longitude: -1.273539,
+          latitude: 52.831898,
+          precisionMetres: 10,
+        } as const;
         measurement.watercourseName = "River Soar";
       }
     }
@@ -377,14 +388,16 @@ describe("measurement explorer", () => {
     value: number,
     freshness: "fresh" | "stale" = "fresh",
     trend: "Rising" | "Falling" | "Broadly stable" = "Rising",
+    minutesOld = 0,
   ) {
+    noteServerTime(Date.now());
     return Response.json({
       latest: {
         kind: "instantaneous",
         status: "available",
         value,
         freshness,
-        observedAt: new Date().toISOString(),
+        observedAt: new Date(Date.now() - minutesOld * 60_000).toISOString(),
       },
       summary: { status: "available", recent: { trend } },
     });
@@ -469,6 +482,85 @@ describe("measurement explorer", () => {
     expect(map.queryByRole("button", { name: /↑ Rising|↓ Falling/ })).not.toBeInTheDocument();
   });
 
+  it.each([
+    [29, "fresh", /↑ Rising/],
+    [60, "stale", / · \d\d:\d\d/],
+    [91, "stale", / · Stale/],
+    [30 * 24 * 60, "stale", / · 30 days old/],
+  ] as const)("labels conditions %i minutes old", async (minutes, freshness, label) => {
+    const shardlow = items.find(
+      ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+    )!;
+    const position = { latitude: 52.8, longitude: -1.3, precisionMetres: 10 } as const;
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async (url) =>
+          String(url).startsWith("/api/discovery/area")
+            ? inventoryResponse([])
+            : conditionsResponse(1.2, freshness, "Rising", minutes),
+        ),
+    );
+    render(
+      <MeasurementExplorer
+        items={[{ ...shardlow, measurement: { ...shardlow.measurement, position } }]}
+      />,
+    );
+    await readyTrace();
+    mapMock.zoom = 12;
+    moveArea([-1.5, 52.5, -0.4, 53]);
+    openPanel("Layers");
+    fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+    const map = within(screen.getByRole("region", { name: "River map" }));
+    expect(await map.findByRole("button", { name: label })).toBeVisible();
+    if (freshness === "stale") {
+      expect(map.queryByRole("button", { name: /Rising/ })).not.toBeInTheDocument();
+    }
+  });
+
+  it("uses the server's time for conditions when this device's clock is slow", async () => {
+    const shardlow = items.find(
+      ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+    )!;
+    const position = { latitude: 52.8, longitude: -1.3, precisionMetres: 10 } as const;
+    const real = Date.now();
+    const observedAt = new Date(real - 3 * 3_600_000).toISOString();
+    vi.useFakeTimers({ toFake: ["Date"], now: real - 2 * 3_600_000 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async (url) =>
+        String(url).startsWith("/api/discovery/area")
+          ? inventoryResponse([])
+          : Response.json(
+              {
+                latest: {
+                  kind: "instantaneous",
+                  status: "available",
+                  value: 1.2,
+                  freshness: "stale",
+                  observedAt,
+                },
+                summary: { status: "available", recent: { trend: "Rising" } },
+              },
+              { headers: { date: new Date(real).toUTCString() } },
+            ),
+      ),
+    );
+    render(
+      <MeasurementExplorer
+        items={[{ ...shardlow, measurement: { ...shardlow.measurement, position } }]}
+      />,
+    );
+    await readyTrace();
+    mapMock.zoom = 12;
+    moveArea([-1.5, 52.5, -0.4, 53]);
+    openPanel("Layers");
+    fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+    const map = within(screen.getByRole("region", { name: "River map" }));
+    expect(await map.findByRole("button", { name: / · Stale/ })).toBeVisible();
+  });
+
   it("limits nearby summary reads, distinguishes unavailable and stale, and cancels on pan", async () => {
     const level = items.find(
       ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
@@ -505,7 +597,7 @@ describe("measurement explorer", () => {
     fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
     await waitFor(() => expect(pending.map(({ id }) => id)).toEqual(["gauge-0", "gauge-1"]));
     await act(async () => {
-      pending[0].finish(conditionsResponse(0, "stale"));
+      pending[0].finish(conditionsResponse(0, "stale", "Rising", 91));
       pending[1].finish(new Response(null, { status: 503 }));
     });
     expect(pending.map(({ id }) => id)).toEqual(["gauge-0", "gauge-1", "gauge-2", "gauge-3"]);
@@ -1797,6 +1889,7 @@ describe("measurement explorer", () => {
   });
 
   it("opens a desktop station panel at the map and ignores the previous station's pending summary", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-11-19T12:07:00Z") });
     addPublishedPositions();
     vi.stubGlobal("innerWidth", 1280);
     const user = userEvent.setup();
@@ -2362,7 +2455,7 @@ describe("measurement explorer", () => {
     const stone = items.find(
       ({ measurement }) => measurement.parameter === "rainfall",
     )!.measurement;
-    stone.position = { longitude: -1.28, latitude: 52.81, precisionMetres: 10 };
+    stone.position = { longitude: -1.28, latitude: 52.81, precisionMetres: 10 } as const;
     const fetchRiver = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(catchmentTrace())
@@ -2952,7 +3045,15 @@ describe("measurement explorer", () => {
       };
     }
 
-    async function trace(totals: Totals, summary = true) {
+    async function trace(
+      totals: Totals,
+      summary = true,
+      now = "2026-11-19T12:00:00Z",
+      area?: object,
+    ) {
+      const servedAt = Date.parse(now);
+      // This device's clock is two hours slow, which must not matter.
+      vi.useFakeTimers({ toFake: ["Date"], now: servedAt - 2 * 3_600_000 });
       addPublishedPositions();
       const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
       const rain = totals.map((_, index) => ({
@@ -2967,13 +3068,21 @@ describe("measurement explorer", () => {
         totals,
         summary,
       );
+      if (area) {
+        response.data.rainfall.area = area;
+        response.data.networkCoverage.completeness = "complete";
+      }
       const fetchView = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(catchmentTrace())
         .mockResolvedValueOnce(Response.json(response))
         .mockResolvedValue(new Response(null, { status: 503 }));
       vi.stubGlobal("fetch", fetchView);
-      render(<MeasurementExplorer items={items} />);
+      render(
+        <ServerClock servedAt={servedAt}>
+          <MeasurementExplorer items={items} />
+        </ServerClock>,
+      );
       fireEvent.click(await screen.findByRole("button", { name: /^Kegworth / }));
       expect(fetchView).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
@@ -3010,7 +3119,9 @@ describe("measurement explorer", () => {
         "Partial",
       ]);
       expect(rows[4]).toHaveTextContent("95/96 · 1 missing");
-      expect(rows[4]).toHaveTextContent("Stale · last 19 Nov, 11:00");
+      // RDP calls it stale at an hour old. The label doesn't, and still gives its time.
+      expect(rows[4]).toHaveTextContent("Last 19 Nov, 11:00");
+      expect(rows[4]).not.toHaveTextContent("Stale");
       expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
       fireEvent.click(panel.getByText(/Discoverable gauges/));
       expect(panel.getByText(/Unmonitored site/)).toBeVisible();
@@ -3023,6 +3134,35 @@ describe("measurement explorer", () => {
       );
       expect(panel.getByText("12 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
       expect(fetchView).toHaveBeenCalledTimes(3);
+    });
+
+    it("labels a gauge stale from 90 minutes", async () => {
+      const { panel } = await trace([null], true, "2026-11-19T12:30:00Z");
+      expect(panel.getByText("Stale · last 19 Nov, 11:00")).toBeVisible();
+    });
+
+    it("says why one late gauge leaves the area estimate unavailable", async () => {
+      const { panel } = await trace([4.2, 2, null], true, undefined, {
+        weights: [{ key: "ea-rain-2", weight: 0.3 }],
+        windows: hours.map((h) => ({ hours: h, status: "stale_or_missing", estimateMm: null })),
+      });
+      expect(
+        panel.getByText("Unavailable · Needs a reading from every gauge in the last 30 minutes"),
+      ).toBeVisible();
+      // An hour old: not stale, but the reason above points to its time.
+      const late = within(panel.getByRole("table")).getAllByRole("row")[3];
+      expect(late).toHaveTextContent("Last 19 Nov, 11:00");
+      expect(late).toHaveTextContent("Modelled area share 30.0%");
+    });
+
+    it("keeps the platform's verdict when the newest interval failed its checks", async () => {
+      items = items.map((item) =>
+        item.latest?.kind === "period_total"
+          ? { ...item, latest: { ...item.latest, eligible: false, totalMm: null } }
+          : item,
+      );
+      const { panel } = await trace([null]);
+      expect(panel.getByText("Stale · last 19 Nov, 11:00")).toBeVisible();
     });
 
     it("gives one gauge's total without a median", async () => {
@@ -4009,6 +4149,7 @@ describe("measurement explorer", () => {
 
     it("reuses recent reads after a pan, refreshes expired ones and never starts a trace", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
+      noteServerTime(Date.now());
       const latest = {
         kind: "instantaneous",
         status: "available",

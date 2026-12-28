@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Sparkline, runs } from "@/components/my-rivers/sparkline";
 import type { Gauge, GaugesResponse } from "@/lib/my-rivers";
 import type { GaugeReading, InstantReading } from "@/lib/rdp/gauge-reading";
@@ -74,6 +74,8 @@ async function show(
 const names = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const row = (name: string) => screen.getByRole("link", { name }).closest("li")!;
 
+// The first import can take seconds on a busy machine, which left the first test too little time.
+beforeAll(async () => void (await import("@/components/my-rivers/my-rivers")), 60_000);
 beforeEach(() => {
   vi.resetModules();
   window.localStorage.clear();
@@ -132,6 +134,15 @@ describe("My Rivers", () => {
     expect(row("Greta")).toHaveTextContent("26 Nov, 03:40 · Stale");
     expect(row("Greta")).toHaveTextContent("Change to 03:40");
     expect(row("Greta")).toHaveTextContent("6 h+0.05 m");
+  });
+
+  it("says when a change ends before the reading is stale", async () => {
+    const reading = { freshness: "stale", observedAt: "2026-11-26T05:40:00Z" } as const;
+    gauges = [gauge("greta", "River Greta", 0.05, { reading })];
+    await show([follow("greta")]);
+    await screen.findByRole("heading", { name: "River Greta" });
+    expect(row("Greta")).toHaveTextContent("26 Nov, 05:40 · Recent");
+    expect(row("Greta")).toHaveTextContent("Change to 05:40");
   });
 
   it("says when the oldest shared reading was checked, not when it was served", async () => {
