@@ -9,6 +9,7 @@ import { SavedViews } from "@/components/my-rivers/saved-views";
 import { Attribution } from "@/components/provenance";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { compareHref, COMPARE_SLOTS, needsMoreCompareAxes } from "@/lib/compare";
+import { cx } from "@/lib/cx";
 import { measurementPath } from "@/lib/labels";
 import { readMapContext } from "@/lib/map-context";
 import {
@@ -257,45 +258,59 @@ function Dashboard({ listed, device }: { listed: readonly Listed[]; device: bool
         </ErrorState>
       ) : null}
 
-      {groups.map(({ title, gauges }) => {
-        const measurements = gauges.map(({ measurement }) => measurement);
-        const comparable =
-          order === "river" &&
-          measurements.length > 1 &&
-          measurements.length <= COMPARE_SLOTS.length &&
-          !needsMoreCompareAxes(measurements);
-        return (
-          <section key={title ?? ""} aria-label={title ?? "Gauges"} className="mt-6">
-            {title ? (
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
-                <h2 className="text-lg font-semibold">{title}</h2>
-                {comparable ? (
-                  <Link
-                    className="link text-sm"
-                    href={compareHref(measurements.map(({ measurementId }) => measurementId))}
-                    prefetch={false}
-                    aria-label={`Compare all, ${title}`}
-                  >
-                    Compare all
-                  </Link>
-                ) : null}
-              </div>
-            ) : (
-              <h2 className="sr-only">Gauges</h2>
-            )}
-            <ul className="grid overflow-hidden rounded-lg border border-line bg-line gap-px lg:grid-cols-2 *:bg-surface">
-              {stationCards(gauges).map((card) => (
-                <StationCard
-                  key={card[0].measurement.measurementId}
-                  gauges={card}
-                  now={now}
-                  showRiver={order !== "river"}
-                />
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {/* On a wide screen, rivers with one card sit side by side. A longer river takes the full width. */}
+      <div className="grid gap-x-6 lg:grid-cols-2">
+        {groups.map(({ title, gauges }) => {
+          const cards = stationCards(gauges);
+          const measurements = gauges.map(({ measurement }) => measurement);
+          const comparable =
+            order === "river" &&
+            measurements.length > 1 &&
+            measurements.length <= COMPARE_SLOTS.length &&
+            !needsMoreCompareAxes(measurements);
+          return (
+            <section
+              key={title ?? ""}
+              aria-label={title ?? "Gauges"}
+              className={cx("mt-6 min-w-0", cards.length > 1 && "lg:col-span-2")}
+            >
+              {title ? (
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
+                  <h2 className="text-lg font-semibold">{title}</h2>
+                  {comparable ? (
+                    <Link
+                      className="link text-sm"
+                      href={compareHref(measurements.map(({ measurementId }) => measurementId))}
+                      prefetch={false}
+                      aria-label={`Compare all, ${title}`}
+                    >
+                      Compare all
+                    </Link>
+                  ) : null}
+                </div>
+              ) : (
+                <h2 className="sr-only">Gauges</h2>
+              )}
+              <ul
+                className={cx(
+                  "grid gap-px overflow-hidden rounded-lg border border-line bg-line *:bg-surface",
+                  // An odd last card fills its row.
+                  cards.length > 1 && "lg:grid-cols-2 lg:[&>:last-child:nth-child(odd)]:col-span-2",
+                )}
+              >
+                {cards.map((card) => (
+                  <StationCard
+                    key={card[0].measurement.measurementId}
+                    gauges={card}
+                    now={now}
+                    showRiver={order !== "river"}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
 
       {waiting.length > 0 ? (
         <Names items={waiting} title={gauges.length > 0 ? "More gauges" : null} />
