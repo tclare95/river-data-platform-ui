@@ -7,7 +7,8 @@ import { formatTime } from "@/lib/format";
 import { shownFreshness } from "@/lib/freshness";
 import { measurementPath } from "@/lib/labels";
 import { epochMs } from "@/lib/rdp/contract";
-import type { PublicLatest, PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
+import type { OverviewItem } from "@/lib/overview";
+import type { PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
 
 const Chart = lazy(async () => ({
@@ -77,7 +78,7 @@ const PERIOD_SECONDS = 900;
 /** For the label only. RDP gives no modelled area rainfall while it calls any gauge used stale. */
 function gaugeFreshness(
   { freshness, latestLabel, windows }: Rainfall["gauges"][number],
-  latest: PublicLatest | null | undefined,
+  latest: OverviewItem["latest"] | undefined,
   now: number | null,
 ) {
   const starts = windows.every(({ convention }) => convention === "period_start");
@@ -87,7 +88,9 @@ function gaugeFreshness(
       : latestLabel;
   // The trace doesn't say whether the newest interval passed its checks. The gauge's own latest reading does.
   const failed =
-    latest?.kind === "period_total" &&
+    latest &&
+    latest !== "loading" &&
+    latest.kind === "period_total" &&
     latest.label !== null &&
     latestLabel !== null &&
     epochMs(latest.label) === epochMs(latestLabel) &&
@@ -181,7 +184,7 @@ export function CatchmentRain({
 }: {
   result: Result;
   level?: PublicMeasurement;
-  latestById: ReadonlyMap<string, PublicLatest | null>;
+  latestById: ReadonlyMap<string, OverviewItem["latest"]>;
 }) {
   const now = useServerNow();
   const periodId = useId();

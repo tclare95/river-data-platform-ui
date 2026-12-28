@@ -13,8 +13,13 @@ import { createFixtureTransport } from "@/lib/rdp/fixture";
 import { GB_BOUNDS, MAX_MAP_ZOOM } from "@/lib/map-context";
 import { readExplorerState } from "@/lib/explorer-state";
 import { deviceStore, favouriteQuery, SAVED_STORAGE_KEY } from "@/lib/saved";
-import type { OverviewItem } from "@/lib/overview";
-import { publicMeasurements, toPublicLatest, toPublicMeasurement } from "@/lib/rdp/public";
+import type { LateReadings, OverviewItem } from "@/lib/overview";
+import {
+  publicMeasurements,
+  toPublicLatest,
+  toPublicMeasurement,
+  type PublicLatest,
+} from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
 
 const mapMock = vi.hoisted(() => ({
@@ -2213,6 +2218,36 @@ describe("measurement explorer", () => {
     expect(await screen.findByRole("button", { name: /^Shardlow ·/ })).toBeInTheDocument();
   });
 
+  it("shows readings that arrive after the page, and never a missing one as a value", async () => {
+    let arrive: (readings: LateReadings) => void;
+    const late = new Promise<LateReadings>((resolve) => (arrive = resolve));
+    const [first, second] = items;
+    const waiting = items.map((item, index) =>
+      index < 2 ? { ...item, latest: "loading" as const } : item,
+    );
+    render(<MeasurementExplorer items={waiting} late={late} />);
+    openPanel("Stations");
+    expect(stationList().getAllByText("Loading reading")).toHaveLength(2);
+    expect(stationList().queryByText("Latest reading unavailable")).not.toBeInTheDocument();
+    await act(async () =>
+      arrive([
+        [first.measurement.measurementId, first.latest as PublicLatest],
+        [second.measurement.measurementId, null],
+      ]),
+    );
+    expect(stationList().queryByText("Loading reading")).not.toBeInTheDocument();
+    expect(stationList().getAllByText("Latest reading unavailable")).toHaveLength(1);
+  });
+
+  it("marks readings unavailable when the connection drops first", async () => {
+    const waiting = items.map((item) => ({ ...item, latest: "loading" as const }));
+    render(<MeasurementExplorer items={waiting} late={Promise.reject(new Error("closed"))} />);
+    openPanel("Stations");
+    expect(await stationList().findAllByText("Latest reading unavailable")).toHaveLength(
+      items.length,
+    );
+  });
+
   it.each(["WebGL", "tiles"])("keeps discovery usable when %s is unavailable", async (failure) => {
     addPublishedPositions();
     mapMock.fail = failure === "WebGL";
@@ -3229,7 +3264,7 @@ describe("measurement explorer", () => {
 
     it("keeps the platform's verdict when the newest interval failed its checks", async () => {
       items = items.map((item) =>
-        item.latest?.kind === "period_total"
+        item.latest && item.latest !== "loading" && item.latest.kind === "period_total"
           ? { ...item, latest: { ...item.latest, eligible: false, totalMm: null } }
           : item,
       );

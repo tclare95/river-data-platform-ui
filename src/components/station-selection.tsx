@@ -5,7 +5,8 @@ import { Button } from "@/components/button";
 import { LatestLine } from "@/components/latest-reading";
 import { useServerNow } from "@/components/server-clock";
 import { measurementPath } from "@/lib/labels";
-import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
+import type { OverviewItem } from "@/lib/overview";
+import type { PublicMeasurement } from "@/lib/rdp/public";
 import { ObservationSummaryDisclosure } from "./observation-summary-disclosure";
 
 type StationMeasure = {
@@ -13,7 +14,7 @@ type StationMeasure = {
   label: string;
   measurementId?: string;
   measurement?: PublicMeasurement;
-  latest?: PublicLatest | null;
+  latest?: OverviewItem["latest"];
   availability?: string;
   requestKey?: string;
 };

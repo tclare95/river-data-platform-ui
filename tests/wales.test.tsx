@@ -91,7 +91,14 @@ describe("Natural Resources Wales levels", () => {
   it("shows the age in station lists, only for old readings", async () => {
     const overview = await loadOverview();
     if (overview.status !== "ok") throw new Error("unavailable");
-    render(<MeasurementList groups={groupByStation(overview.items)} />);
+    render(
+      <MeasurementList
+        groups={groupByStation(overview.items)}
+        latestById={
+          new Map(overview.items.map((item) => [item.measurement.measurementId, item.latest]))
+        }
+      />,
+    );
     const row = (name: RegExp) => screen.getByRole("link", { name }).closest("li")!;
     expect(row(/Corwen/)).toHaveTextContent("Stale · 30 days old");
     expect(row(/Glan Teifi/)).not.toHaveTextContent(/old|Stale/);

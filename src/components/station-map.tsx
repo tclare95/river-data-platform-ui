@@ -155,6 +155,7 @@ function inventoryRainfall(
 export function StationMap({
   stations,
   items,
+  latestById,
   catalogueUnavailable = false,
   filteredStationIds,
   initialContext,
@@ -173,6 +174,7 @@ export function StationMap({
 }: {
   stations: readonly LocatedStation[];
   items: readonly OverviewItem[];
+  latestById: ReadonlyMap<string, OverviewItem["latest"]>;
   catalogueUnavailable?: boolean;
   filteredStationIds: ReadonlySet<string>;
   initialContext: MapContext;
@@ -1098,10 +1100,6 @@ export function StationMap({
     focusSelection.current = false;
   }, [activePanel, choosingTracePoint, selectionKey]);
 
-  const latestById = useMemo(
-    () => new Map(items.map(({ measurement, latest }) => [measurement.measurementId, latest])),
-    [items],
-  );
   const measures = inventorySelected
     ? inventorySelected.measures.map(
         ({ measurementId, parameter, qualifier, status, requestKey }) => ({
