@@ -1,0 +1,299 @@
+[
+  {
+    "step": "no views",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "views",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "version": 0,
+      "views": []
+    }
+  },
+  {
+    "step": "save",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "Trent levels",
+      "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90",
+      "version": 0
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "views": [
+        {
+          "name": "Trent levels",
+          "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90"
+        }
+      ]
+    }
+  },
+  {
+    "step": "save another",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "Willington catchment",
+      "query": "inventory=environment-agency%3A4131&inventoryLon=-1.560000&inventoryLat=52.850000&traceLon=-1.56000000&traceLat=52.85000000&direction=upstream&catchment=show&range=7d&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-08T00%3A00%3A00.000Z",
+      "version": 1
+    },
+    "status": 200,
+    "response": {
+      "version": 2,
+      "views": [
+        {
+          "name": "Trent levels",
+          "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90"
+        },
+        {
+          "name": "Willington catchment",
+          "query": "inventory=environment-agency%3A4131&inventoryLon=-1.560000&inventoryLat=52.850000&traceLon=-1.56000000&traceLat=52.85000000&direction=upstream&catchment=show&range=7d&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-08T00%3A00%3A00.000Z"
+        }
+      ]
+    }
+  },
+  {
+    "step": "second device is behind",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "Dove",
+      "query": "range=30d",
+      "version": 1
+    },
+    "status": 409,
+    "response": {
+      "error": "conflict",
+      "version": 2,
+      "views": [
+        {
+          "name": "Trent levels",
+          "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90"
+        },
+        {
+          "name": "Willington catchment",
+          "query": "inventory=environment-agency%3A4131&inventoryLon=-1.560000&inventoryLat=52.850000&traceLon=-1.56000000&traceLat=52.85000000&direction=upstream&catchment=show&range=7d&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-08T00%3A00%3A00.000Z"
+        }
+      ]
+    }
+  },
+  {
+    "step": "duplicate name",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "trent LEVELS",
+      "query": "range=30d",
+      "version": 2
+    },
+    "status": 400,
+    "response": {
+      "error": "duplicate"
+    }
+  },
+  {
+    "step": "rename",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "Trent levels",
+      "name": "Trent",
+      "version": 2
+    },
+    "status": 200,
+    "response": {
+      "version": 3,
+      "views": [
+        {
+          "name": "Trent",
+          "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90"
+        },
+        {
+          "name": "Willington catchment",
+          "query": "inventory=environment-agency%3A4131&inventoryLon=-1.560000&inventoryLat=52.850000&traceLon=-1.56000000&traceLat=52.85000000&direction=upstream&catchment=show&range=7d&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-08T00%3A00%3A00.000Z"
+        }
+      ]
+    }
+  },
+  {
+    "step": "replace settings",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "Trent",
+      "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90&rain=6h",
+      "version": 3
+    },
+    "status": 200,
+    "response": {
+      "version": 4,
+      "views": [
+        {
+          "name": "Trent",
+          "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90&rain=6h"
+        },
+        {
+          "name": "Willington catchment",
+          "query": "inventory=environment-agency%3A4131&inventoryLon=-1.560000&inventoryLat=52.850000&traceLon=-1.56000000&traceLat=52.85000000&direction=upstream&catchment=show&range=7d&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-08T00%3A00%3A00.000Z"
+        }
+      ]
+    }
+  },
+  {
+    "step": "renamed view is gone",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "delete-view",
+      "key": "Trent levels",
+      "version": 4
+    },
+    "status": 400,
+    "response": {
+      "error": "gone"
+    }
+  },
+  {
+    "step": "remove",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "delete-view",
+      "key": "Willington catchment",
+      "version": 4
+    },
+    "status": 200,
+    "response": {
+      "version": 5,
+      "views": [
+        {
+          "name": "Trent",
+          "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90&rain=6h"
+        }
+      ]
+    }
+  },
+  {
+    "step": "no name",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": " ",
+      "query": "range=7d",
+      "version": 5
+    },
+    "status": 400,
+    "response": {
+      "error": "name"
+    }
+  },
+  {
+    "step": "not an Explorer view",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "Link",
+      "query": "https://example.com/?range=7d",
+      "version": 5
+    },
+    "status": 400,
+    "response": {
+      "error": "view"
+    }
+  },
+  {
+    "step": "no version",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "Link",
+      "query": "range=7d"
+    },
+    "status": 400,
+    "response": {
+      "error": "invalid"
+    }
+  },
+  {
+    "step": "other account",
+    "request": {
+      "subject": "user_other",
+      "verified": false,
+      "action": "views",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "version": 0,
+      "views": []
+    }
+  },
+  {
+    "step": "delete account",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "delete",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "following": [],
+      "requests": [],
+      "review": null
+    }
+  },
+  {
+    "step": "deleted views",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "views",
+      "key": ""
+    },
+    "status": 200,
+    "response": {
+      "version": 6,
+      "views": []
+    }
+  },
+  {
+    "step": "save from a deleted page",
+    "request": {
+      "subject": "user_viewer",
+      "verified": false,
+      "action": "save-view",
+      "key": "",
+      "name": "Trent",
+      "query": "lon=-1.476000&lat=52.875000&zoom=10.000&mapOverlay=72h&range=7d&a=ea-colwick-level&b=ea-willington-level&ob=-90",
+      "version": 5
+    },
+    "status": 409,
+    "response": {
+      "error": "conflict",
+      "version": 6,
+      "views": []
+    }
+  }
+]

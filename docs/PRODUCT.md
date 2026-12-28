@@ -14,7 +14,7 @@ The authoritative requirements live in RDP's [River Explorer OpenSpec](https://g
 - Add published measurements from station details, the station list or catchment results. Compare opens the shared chart and readings table for two to four compatible series. On narrow screens, one workspace panel opens at a time and station details can collapse to reveal the map.
 - Trace river arms one map point or map centre selection. Selecting a station exits point-picking. Station details offer a direct upstream trace. A completed trace returns the map to Explore mode and keeps the catchment available until it is cleared or replaced.
 - Copy Explorer link in Layers shares the viewport, filters, visible layers, selected station or trace and comparison presentation. Back and Forward restore deliberate choices. Map moves update the current history entry.
-- Saved stores named views and favourite gauges in the current browser, without an account. Opening a view restores the map, layers, selection, comparison and trace. Follows in My measurements are separate.
+- Saved stores named views and favourite gauges in the current browser, without an account. A signed-in person can also keep views in their account, and choose to add the ones in this browser. Opening a view restores the map, layers, selection, comparison and trace. Follows in My measurements are separate.
 - Detail: human-readable station name, original unit/datum, last observed time and freshness. Show no-observation, stale, unavailable and error states honestly.
 - History: inspect bounded readings with gaps, source times and coverage uncertainty visible. Missing readings leave gaps.
 - Attribution: source and original measurement provenance remain visible without distracting from the data.
