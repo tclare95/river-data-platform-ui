@@ -31,6 +31,8 @@ export type LatestView =
 export function describeLatest(
   measurement: PublicMeasurement,
   latest: PublicLatest | null,
+  /** The server's time, or null if unknown. */
+  now: number | null,
 ): LatestView {
   if (!latest || latest.status === "unavailable") return { state: "unavailable" };
   if (latest.status === "no_observations") return { state: "no_observations" };
@@ -64,6 +66,7 @@ export function describeLatest(
           usable: reportable,
         },
         measurement.expectedIntervalSeconds,
+        now,
       ),
       time: periodEnd ?? latest.label,
       quality: latest.quality,
@@ -83,6 +86,7 @@ export function describeLatest(
     freshness: shownFreshness(
       { freshness: latest.freshness, time: latest.observedAt, usable: true },
       measurement.expectedIntervalSeconds,
+      now,
     ),
     time: latest.observedAt,
     quality: latest.quality,
@@ -101,18 +105,21 @@ export const NO_DEPTH = "Depth failed quality checks";
 export function LatestLine({
   measurement,
   latest,
+  now,
   showFreshness = false,
 }: {
   measurement: PublicMeasurement;
   latest: PublicLatest | null;
+  now: number | null;
   showFreshness?: boolean;
 }) {
-  const view = describeLatest(measurement, latest);
+  const view = describeLatest(measurement, latest, now);
   if (view.state === "unavailable")
     return <span className="text-ink-muted">Latest reading unavailable</span>;
   if (view.state === "no_observations")
     return <span className="text-ink-muted">No latest reading</span>;
-  const age = view.freshness !== "fresh" && view.time ? ageInDays(view.time) : null;
+  const age =
+    view.freshness !== "fresh" && view.time ? ageInDays(view.time, now ?? undefined) : null;
   return (
     <span>
       {view.value ? (
@@ -125,8 +132,7 @@ export function LatestLine({
         <span className="whitespace-nowrap">
           <span className="text-ink-muted"> · </span>
           <span className="font-medium text-ink">{FRESHNESS_LABEL[view.freshness]}</span>
-          {/* The server and the browser can count a different day. */}
-          {age ? <span suppressHydrationWarning>{` · ${age}`}</span> : null}
+          {age ? ` · ${age}` : null}
         </span>
       ) : null}
     </span>

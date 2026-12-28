@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useId, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/button";
 import { LatestLine } from "@/components/latest-reading";
+import { useServerNow } from "@/components/server-clock";
 import { measurementPath } from "@/lib/labels";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 import { ObservationSummaryDisclosure } from "./observation-summary-disclosure";
@@ -42,6 +43,7 @@ export function StationSelection({
   summary?: ReactNode;
   children: ReactNode;
 }) {
+  const now = useServerNow();
   const headingId = useId();
   const bodyId = useId();
   return (
@@ -95,6 +97,7 @@ export function StationSelection({
                         <LatestLine
                           measurement={measurement}
                           latest={latest ?? null}
+                          now={now}
                           showFreshness
                         />
                       </p>

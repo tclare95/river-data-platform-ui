@@ -181,8 +181,17 @@ RDP calls a reading stale after two intervals, which is 30 minutes for most gaug
 than that. `shownFreshness` in `src/lib/freshness.ts` therefore works out the label from the reading's own time (period
 end for totals): stale from two intervals or 90 minutes, whichever is longer. The measurement page, map, station panel,
 My Rivers and upstream rainfall all use it. It never makes an unknown, unusable or future-dated reading fresh. It is for
-labels only. Trends keep their own age limits, and RDP still leaves gauges it calls stale out of the modelled area
-rainfall, so a gauge there can lack the stale label and still be left out. Its row then gives its last reading time.
+labels only, and trends keep their own age limits.
+
+RDP's modelled area rainfall needs a reading from every gauge it uses within the last 30 minutes. One later gauge
+withholds the whole estimate, though that gauge isn't labelled stale until 90 minutes. The panel gives this reason, and
+the row of a gauge older than 30 minutes gives its last reading time. The trace doesn't say whether a gauge's newest
+interval passed its checks, so that comes from the latest reading the page already has for the same interval.
+
+Ages use the server's time, because a slow device clock would make an old reading look recent. The Explorer page carries
+the time it was rendered, `ServerClock` adds the time elapsed since, and `src/lib/server-clock.ts` keeps the latest
+estimate, so an old page or cached answer can't turn it back. Responses count from their `Date` header plus `Age`.
+Without a server time, RDP's verdict stands and the map shows the reading's time in place of a trend.
 
 A stale reading at least two days old also says how many days old it is.
 

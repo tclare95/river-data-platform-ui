@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Sparkline, runs } from "@/components/my-rivers/sparkline";
 import type { Gauge, GaugesResponse } from "@/lib/my-rivers";
 import type { GaugeReading, InstantReading } from "@/lib/rdp/gauge-reading";
@@ -74,6 +74,8 @@ async function show(
 const names = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const row = (name: string) => screen.getByRole("link", { name }).closest("li")!;
 
+// The first import can take seconds on a busy machine, which left the first test too little time.
+beforeAll(async () => void (await import("@/components/my-rivers/my-rivers")), 60_000);
 beforeEach(() => {
   vi.resetModules();
   window.localStorage.clear();

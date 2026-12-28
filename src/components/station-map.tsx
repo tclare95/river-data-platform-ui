@@ -1525,6 +1525,7 @@ export function StationMap({
                 <CatchmentRain
                   key={upstreamRainfall.catchment.id}
                   result={upstreamRainfall}
+                  latestById={latestById}
                   level={
                     tracedFromStation
                       ? measures.find((m) => m.measurement?.parameter === "level")?.measurement

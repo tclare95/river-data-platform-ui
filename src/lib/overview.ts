@@ -15,9 +15,11 @@ export type OverviewItem = {
   latest: PublicLatest | null;
 };
 
-export type Overview =
+/** `servedAt` is this server's time, which the browser uses in place of its own clock. */
+export type Overview = { servedAt: number } & (
   | { status: "ok"; mode: "fixture" | "live"; items: OverviewItem[]; retrievedAt: string | null }
-  | { status: "unavailable" };
+  | { status: "unavailable" }
+);
 
 /** Published, publicly displayable measurements with RDP's latest state, in catalogue order. */
 export async function loadOverview(): Promise<Overview> {
@@ -27,7 +29,7 @@ export async function loadOverview(): Promise<Overview> {
     rdp = getRdpClient();
     catalogue = await rdp.listMeasurements();
   } catch {
-    return { status: "unavailable" };
+    return { status: "unavailable", servedAt: Date.now() };
   }
   const measures = publicMeasurements(catalogue.measurements);
   const latest = new Map<string, PublicLatest>();
@@ -47,6 +49,7 @@ export async function loadOverview(): Promise<Overview> {
     status: "ok",
     mode: rdp.mode,
     retrievedAt,
+    servedAt: Date.now(),
     items: measures.map((m) => ({
       measurement: toPublicMeasurement(m),
       latest: latest.get(m.measurementId) ?? null,

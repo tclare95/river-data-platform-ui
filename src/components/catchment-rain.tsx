@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useServerNow } from "./server-clock";
 import { EmptyState, ErrorState, LoadingState } from "./states";
 import { knownGaps } from "./history/history-controls";
 import { formatTime } from "@/lib/format";
 import { shownFreshness } from "@/lib/freshness";
 import { measurementPath } from "@/lib/labels";
 import { epochMs } from "@/lib/rdp/contract";
-import type { PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
+import type { PublicLatest, PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
 
 const Chart = lazy(async () => ({
@@ -73,22 +74,32 @@ function RiverHistory({ level, end }: { level: PublicMeasurement; end: string })
 type Result = Extract<PublicUpstreamMeasurements, { status: "available" }>;
 type Rainfall = NonNullable<Result["rainfall"]>;
 const PERIOD_SECONDS = 900;
-/** For the label only. RDP leaves gauges it calls stale out of the modelled area rainfall. */
-function gaugeFreshness({ freshness, latestLabel, windows }: Rainfall["gauges"][number]) {
+/** For the label only. RDP gives no modelled area rainfall while it calls any gauge used stale. */
+function gaugeFreshness(
+  { freshness, latestLabel, windows }: Rainfall["gauges"][number],
+  latest: PublicLatest | null | undefined,
+  now: number | null,
+) {
   const starts = windows.every(({ convention }) => convention === "period_start");
   const time =
     latestLabel && starts
       ? new Date(epochMs(latestLabel) + PERIOD_SECONDS * 1000).toISOString()
       : latestLabel;
-  const usable = windows.some(({ eligible }) => eligible > 0);
-  return shownFreshness({ freshness, time, usable }, PERIOD_SECONDS);
+  // The trace doesn't say whether the newest interval passed its checks. The gauge's own latest reading does.
+  const failed =
+    latest?.kind === "period_total" &&
+    latest.label !== null &&
+    latestLabel !== null &&
+    epochMs(latest.label) === epochMs(latestLabel) &&
+    (latest.eligible === false || latest.totalMm === null);
+  return shownFreshness({ freshness, time, usable: !failed }, PERIOD_SECONDS, now);
 }
 type SummaryWindow = NonNullable<Rainfall["gaugeSummary"]>["windows"][number];
 
 const reason = {
   sparse: "Sparse or uneven spatial coverage",
   incomplete_trace: "Incomplete upstream trace",
-  stale_or_missing: "Stale or missing readings",
+  stale_or_missing: "Needs a reading from every gauge in the last 30 minutes",
   incomplete: "Missing or excluded intervals",
   timing_uncertain: "Gauge periods cannot be aligned",
   estimated: "Estimated",
@@ -163,7 +174,16 @@ function GaugeSummary({
   );
 }
 
-export function CatchmentRain({ result, level }: { result: Result; level?: PublicMeasurement }) {
+export function CatchmentRain({
+  result,
+  level,
+  latestById,
+}: {
+  result: Result;
+  level?: PublicMeasurement;
+  latestById: ReadonlyMap<string, PublicLatest | null>;
+}) {
+  const now = useServerNow();
   const periodId = useId();
   const [hours, setHours] = useState(24);
   const rain = result.rainfall;
@@ -245,7 +265,7 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
           <tbody>
             {gauges.map((gauge) => {
               const { measurementId, latestLabel, window } = gauge;
-              const freshness = gaugeFreshness(gauge);
+              const freshness = gaugeFreshness(gauge, latestById.get(measurementId), now);
               const weight = area?.weights.find((w) => w.key === measurementId);
               return (
                 <tr key={measurementId} className="border-t border-line align-top">

@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { PageMain } from "@/components/container";
 import { MeasurementExplorer } from "@/components/measurement-explorer";
 import { Attribution, FixtureNote } from "@/components/provenance";
+import { ServerClock } from "@/components/server-clock";
 import { readExplorerState } from "@/lib/explorer-state";
 import { loadOverview } from "@/lib/overview";
 
@@ -16,11 +17,13 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         {overview.status === "ok" && overview.mode === "fixture" && overview.items.length > 0 ? (
           <FixtureNote className="mb-1 shrink-0" />
         ) : null}
-        <MeasurementExplorer
-          items={overview.status === "ok" ? overview.items : []}
-          catalogueUnavailable={overview.status === "unavailable"}
-          initialState={readExplorerState(params)}
-        />
+        <ServerClock servedAt={overview.servedAt}>
+          <MeasurementExplorer
+            items={overview.status === "ok" ? overview.items : []}
+            catalogueUnavailable={overview.status === "unavailable"}
+            initialState={readExplorerState(params)}
+          />
+        </ServerClock>
         {overview.status === "ok" && overview.items.length > 0 ? (
           <Attribution
             className="mt-1! shrink-0"

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LatestLine } from "@/components/latest-reading";
+import { useServerNow } from "@/components/server-clock";
 import type { StationGroup } from "@/lib/discovery";
 import { measurementPath, parameterLabel } from "@/lib/labels";
 import type { PublicMeasurement } from "@/lib/rdp/public";
@@ -13,6 +14,7 @@ export function MeasurementList({
   groups: readonly StationGroup[];
   comparisonAction?: (measurement: PublicMeasurement) => ReactNode;
 }) {
+  const now = useServerNow();
   return (
     <ul className="divide-y divide-line">
       {groups.map((group) => (
@@ -40,7 +42,7 @@ export function MeasurementList({
                     {parameterLabel(measurement.parameter)}
                   </Link>
                   <p className="text-sm">
-                    <LatestLine measurement={measurement} latest={latest} />
+                    <LatestLine measurement={measurement} latest={latest} now={now} />
                   </p>
                   {comparisonAction?.(measurement)}
                 </div>
