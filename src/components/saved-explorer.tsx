@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -9,17 +8,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { accountViews } from "@/app/account/view-actions";
 import { Button } from "@/components/button";
 import { ForAccount, MeasurementAction } from "@/components/community";
-import {
-  changeAccountViews,
-  sameViewName,
-  type AccountViews,
-  type ViewChange,
-  type ViewRequest,
-  type ViewsResult,
-} from "@/lib/account-views";
+import { useAccountViews } from "@/components/use-account-views";
+import { changeAccountViews, sameViewName, type ViewChange } from "@/lib/account-views";
 import {
   cleanName,
   deviceStore,
@@ -262,10 +254,8 @@ function ViewList({
 function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
   const { open } = props;
   const device = useSaved();
-  const [saved, setSaved] = useState<AccountViews>();
   // An older service has no account views, so the panel stays as it is when signed out.
-  const [unsupported, setUnsupported] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const { saved, unsupported, loadError, load, send, show } = useAccountViews(userId, open);
   const [message, showMessage] = useState({ text: "" });
   const setMessage = (text: string) => showMessage({ text });
   const [pending, setPending] = useState(false);
@@ -279,33 +269,6 @@ function AccountSaved({ userId, ...props }: SavedProps & { userId: string }) {
   }, [message]);
   // The control that had focus can go away with the change it made.
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
-
-  const send = useCallback(
-    async (request: ViewRequest): Promise<ViewsResult> => {
-      try {
-        return await accountViews(userId, request);
-      } catch {
-        return { error: "Your account’s views are unavailable." };
-      }
-    },
-    [userId],
-  );
-  // A slow load must not undo a change that finished after it started.
-  const show = (next: AccountViews) =>
-    setSaved((current) => (current && current.version > next.version ? current : next));
-  const load = useCallback(async () => {
-    const result = await send({ action: "views", key: "" });
-    if ("saved" in result) show(result.saved);
-    const older = "code" in result && result.code === "invalid";
-    setUnsupported(older);
-    setLoadError("saved" in result || older ? "" : result.error);
-    return "saved" in result || older;
-  }, [send]);
-  useEffect(() => {
-    // State changes only after the answer arrives.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (open) void load();
-  }, [open, load]);
 
   function saveOnDevice(name: string, query: string) {
     const result = deviceStore.addView(name, query);
