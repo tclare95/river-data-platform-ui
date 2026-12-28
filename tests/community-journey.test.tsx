@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
 import AccountPage from "@/app/account/page";
-import { Accounts } from "@/components/community";
+import { Accounts, loadClerk } from "@/components/community";
 import { community, type CommunityAction } from "@/lib/community";
 import { parseInventoryPage } from "@/lib/rdp/inventory";
 // Recorded from the RDP Lambda handler. RDP keeps an identical copy (tests/RiverDataPlatform.Tests/fixtures).
@@ -25,7 +25,6 @@ vi.mock("@clerk/nextjs", () => ({
   useClerk: () => ({ signOut: vi.fn() }),
   useReverification: (call: unknown) => call,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
-  SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -50,6 +49,11 @@ function signIn(userId: string, verified = true) {
     primaryEmailAddress: { verification: { status: verified ? "verified" : "unverified" } },
   });
 }
+// A signed-in browser, with Clerk already loaded.
+beforeAll(loadClerk);
+beforeEach(() => {
+  document.cookie = "__client_uat=1";
+});
 beforeEach(() => {
   for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value);
   signIn("user_one");

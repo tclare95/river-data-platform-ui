@@ -1,77 +1,163 @@
 "use client";
 
-import {
-  ClerkProvider,
-  SignInButton,
-  UserButton,
-  useAuth,
-  useClerk,
-  useReverification,
-} from "@clerk/nextjs";
-import { isReverificationCancelledError } from "@clerk/nextjs/errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
-  useId,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type ReactNode,
 } from "react";
-import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
+import { changeMeasurement } from "@/app/account/actions";
 import type { CommunityAction } from "@/lib/community";
 import { Button } from "./button";
 import { NavLink } from "./nav-link";
 
-const Enabled = createContext(false);
+export type Auth = { isLoaded: boolean; userId: string | null };
+type Session = Auth & {
+  signIn: () => void;
+  signInState: "idle" | "opening" | "failed";
+};
+const Session = createContext<Session | null>(null);
+type Slot = (element: HTMLElement | null) => void;
+/** Places on the page that Clerk's own components fill once it has loaded. */
+const Slots = createContext<{ userButton: Slot; deletion: Slot } | null>(null);
+const useSession = (): Auth => useContext(Session) ?? { isLoaded: false, userId: null };
+
+let clerk: typeof import("./clerk-session") | undefined;
+/** The only import of Clerk's browser code. */
+export const loadClerk = async () => (clerk = await import("./clerk-session"));
+
+/**
+ * Clerk's own marker, which it keeps readable by scripts: a time when signed in, otherwise 0 or absent. It only decides
+ * whether to load Clerk. Clerk and the server decide who is signed in. A `__clerk_` URL is a return from Clerk.
+ */
+const needsClerk = () =>
+  /(?:^|;\s*)__client_uat[^=;]*=[1-9]/.test(document.cookie) ||
+  window.location.href.includes("__clerk_");
+/** Another tab can sign in while this one is in the background. */
+function subscribeToReturn(onChange: () => void) {
+  window.addEventListener("focus", onChange);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    window.removeEventListener("focus", onChange);
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
 
 export function Accounts({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return enabled ? (
-    <ClerkProvider>
-      <Enabled.Provider value>{children}</Enabled.Provider>
-    </ClerkProvider>
-  ) : (
-    children
+  return enabled ? <Sessions>{children}</Sessions> : children;
+}
+
+/** Loads Clerk beside the page, never around it, so that loading it can't reset the page. */
+function Sessions({ children }: { children: ReactNode }) {
+  const needed = useSyncExternalStore(subscribeToReturn, needsClerk, () => undefined);
+  const [wanted, setWanted] = useState(false);
+  const [Clerk, setClerk] = useState(() => clerk?.ClerkSession);
+  const [reported, setReported] = useState<Auth>();
+  const [requests, setRequests] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [userButton, setUserButton] = useState<HTMLElement | null>(null);
+  const [deletion, setDeletion] = useState<HTMLElement | null>(null);
+  // Once loaded, Clerk stays until the document goes, including after signing out.
+  if (needed && !wanted) setWanted(true);
+
+  useEffect(() => {
+    if (!wanted || Clerk) return;
+    let active = true;
+    loadClerk().then(
+      ({ ClerkSession }) => active && setClerk(() => ClerkSession),
+      () => active && setFailed(true),
+    );
+    return () => {
+      active = false;
+    };
+  }, [wanted, Clerk]);
+
+  const signIn = useCallback(() => {
+    setWanted(true);
+    setRequests((count) => count + 1);
+  }, []);
+  const onFail = useCallback(() => setFailed(true), []);
+  const isLoaded = reported ? reported.isLoaded : needed === false;
+  const userId = reported?.userId ?? null;
+  const signInState = failed ? "failed" : requests > 0 && !reported ? "opening" : "idle";
+  const session = useMemo(
+    () => ({ isLoaded, userId, signIn, signInState }) as const,
+    [isLoaded, userId, signIn, signInState],
+  );
+  const slots = useMemo(() => ({ userButton: setUserButton, deletion: setDeletion }), []);
+  return (
+    <Session.Provider value={session}>
+      <Slots.Provider value={slots}>{children}</Slots.Provider>
+      {wanted && Clerk ? (
+        <Clerk
+          signInRequests={requests}
+          onAuth={setReported}
+          onFail={onFail}
+          userButton={userButton}
+          deletion={deletion}
+        />
+      ) : null}
+    </Session.Provider>
   );
 }
 
-// Clerk's own deletion would leave follows and requests behind. DeleteAccount removes both.
-const profile = { appearance: { elements: { profileSection__danger: { display: "none" } } } };
+function SignIn({ children }: { children: ReactNode }) {
+  const session = useContext(Session);
+  const [pressed, setPressed] = useState(false);
+  if (pressed && session?.signInState === "failed")
+    return (
+      <span role="alert" className="text-sm text-danger">
+        Sign-in didn’t load. Refresh the page.
+      </span>
+    );
+  return (
+    <Button
+      onClick={() => {
+        setPressed(true);
+        session?.signIn();
+      }}
+    >
+      {pressed && session?.signInState === "opening" ? "Opening…" : children}
+    </Button>
+  );
+}
 
 export function AccountNav() {
-  return useContext(Enabled) ? (
+  return useContext(Session) ? (
     <ul className="flex items-center gap-1">
       <SessionNav />
     </ul>
   ) : null;
 }
 function SessionNav() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, userId } = useSession();
+  const userButton = useContext(Slots)?.userButton;
   if (!isLoaded) return null;
-  return isSignedIn ? (
+  return userId ? (
     <>
       <li>
         <NavLink href="/account">My measurements</NavLink>
       </li>
-      <li>
-        <UserButton userProfileProps={profile} />
-      </li>
+      <li ref={userButton} />
     </>
   ) : (
     <li>
-      <SignInButton mode="modal">
-        <Button>Sign in</Button>
-      </SignInButton>
+      <SignIn>Sign in</SignIn>
     </li>
   );
 }
 
 /** Hides one account's data when another tab signs out or switches account. Clerk refreshes only the tab that did it. */
 export function AccountSession({ userId, children }: { userId: string; children: ReactNode }) {
-  const { userId: current, isLoaded } = useAuth();
+  const { userId: current, isLoaded } = useSession();
   const router = useRouter();
   const changed = isLoaded && current !== userId;
   useEffect(() => {
@@ -99,42 +185,36 @@ export function ForAccount(props: {
   children: (userId: string) => ReactNode;
   fallback: ReactNode;
 }) {
-  return useContext(Enabled) ? <SessionAccount {...props} /> : props.fallback;
+  return useContext(Session) ? <SessionAccount {...props} /> : props.fallback;
 }
 function SessionAccount({ children, fallback }: Parameters<typeof ForAccount>[0]) {
-  const { userId, isLoaded } = useAuth();
+  const { userId, isLoaded } = useSession();
   return isLoaded && userId ? children(userId) : fallback;
 }
 
 /** Calls `onChange` when the person signs out, in or switches account. */
 export function AccountChange(props: { onChange: () => void }) {
-  return useContext(Enabled) ? <SessionChange {...props} /> : null;
+  return useContext(Session) ? <SessionChange {...props} /> : null;
 }
 function SessionChange({ onChange }: { onChange: () => void }) {
-  const { userId, isLoaded } = useAuth();
+  const { userId, isLoaded } = useSession();
   const shown = useRef<string | null>(undefined);
   useEffect(() => {
     if (!isLoaded) return;
-    const current = userId ?? null;
-    if (shown.current !== undefined && shown.current !== current) onChange();
-    shown.current = current;
+    if (shown.current !== undefined && shown.current !== userId) onChange();
+    shown.current = userId;
   }, [isLoaded, userId, onChange]);
   return null;
 }
 
 type Props = { action: CommunityAction; target: string };
 export function MeasurementAction(props: Props) {
-  return useContext(Enabled) ? <SessionAction {...props} /> : null;
+  return useContext(Session) ? <SessionAction {...props} /> : null;
 }
 function SessionAction(props: Props) {
-  const { userId, isLoaded } = useAuth();
+  const { userId, isLoaded } = useSession();
   if (!isLoaded) return null;
-  if (!userId)
-    return (
-      <SignInButton mode="modal">
-        <Button>Sign in to {labels[props.action].toLowerCase()}</Button>
-      </SignInButton>
-    );
+  if (!userId) return <SignIn>Sign in to {labels[props.action].toLowerCase()}</SignIn>;
   return <Save key={userId + props.target} {...props} />;
 }
 function Save({ action, target }: Props) {
@@ -177,83 +257,8 @@ function Save({ action, target }: Props) {
   );
 }
 
-// A fresh sign-in also passes the check, so it works for sign-in methods Clerk can't check in place, such as social only.
-const unverified =
-  "Your account wasn’t deleted. Confirm it’s you to continue. If you can’t, sign out, sign in again and retry within 10 minutes.";
-
+/** Clerk's sign-in check needs its provider, so the content is rendered there. */
 export function DeleteAccount() {
-  return useContext(Enabled) ? <SessionDelete /> : null;
-}
-function SessionDelete() {
-  const { userId, isLoaded } = useAuth();
-  // Keyed, so a confirmation opened for one account never carries over to the next.
-  return isLoaded && userId ? <Delete key={userId} userId={userId} /> : null;
-}
-function Delete({ userId }: { userId: string }) {
-  const { signOut } = useClerk();
-  const deleteVerified = useReverification(deleteMyAccount);
-  const [step, setStep] = useState<"idle" | "confirm" | "cancelled">("idle");
-  const [pending, start] = useTransition();
-  const [message, setMessage] = useState<string>();
-  const warning = useId();
-  const remove = () =>
-    start(async () => {
-      setMessage(undefined);
-      try {
-        const result = await deleteVerified(userId);
-        if (!("deleted" in result))
-          return setMessage("error" in result ? result.error : unverified);
-      } catch (error) {
-        return setMessage(
-          isReverificationCancelledError(error)
-            ? unverified
-            : "Couldn’t delete your account. Some of your data may already be removed. Try again.",
-        );
-      }
-      // The session ended with the account, so Clerk may refuse to sign it out.
-      await signOut({ redirectUrl: "/" }).catch(() => window.location.replace("/"));
-    });
-  return (
-    <section className="mt-8">
-      <h2 className="mb-3 text-lg font-semibold">Delete account</h2>
-      {step === "confirm" ? (
-        <>
-          <p id={warning} className="mb-3 text-sm">
-            This permanently deletes your account, follows and saved views. Your requests stay, with
-            no link to you. Backups are erased within 35 days.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {/* aria-disabled keeps keyboard focus here while the deletion runs. */}
-            <Button
-              aria-describedby={warning}
-              aria-disabled={pending}
-              onClick={() => !pending && remove()}
-            >
-              {pending ? "Deleting…" : "Delete permanently"}
-            </Button>
-            <Button
-              autoFocus
-              aria-describedby={warning}
-              disabled={pending}
-              onClick={() => {
-                setMessage(undefined);
-                setStep("cancelled");
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </>
-      ) : (
-        <Button autoFocus={step === "cancelled"} onClick={() => setStep("confirm")}>
-          Delete account
-        </Button>
-      )}
-      {message && (
-        <p role="alert" className="mt-2 text-sm text-danger">
-          {message}
-        </p>
-      )}
-    </section>
-  );
+  const deletion = useContext(Slots)?.deletion;
+  return deletion ? <div ref={deletion} /> : null;
 }

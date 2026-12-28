@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Accounts } from "@/components/community";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { Accounts, loadClerk } from "@/components/community";
 import { SavedViews } from "@/components/my-rivers/saved-views";
 import type { ViewsResult } from "@/lib/account-views";
 import { SAVED_STORAGE_KEY } from "@/lib/saved";
@@ -9,6 +9,7 @@ import { SAVED_STORAGE_KEY } from "@/lib/saved";
 const mocks = vi.hoisted(() => ({ session: vi.fn(), views: vi.fn() }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.session,
+  useClerk: () => ({}),
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -30,6 +31,11 @@ const device = JSON.stringify({
   favourites: [],
 });
 
+// A signed-in browser, with Clerk already loaded.
+beforeAll(loadClerk);
+beforeEach(() => {
+  document.cookie = "__client_uat=1";
+});
 beforeEach(() => {
   localStorage.setItem(SAVED_STORAGE_KEY, device);
   signIn("user_one");
