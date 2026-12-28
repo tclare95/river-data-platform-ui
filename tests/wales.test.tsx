@@ -97,9 +97,9 @@ describe("Natural Resources Wales levels", () => {
     expect(row(/Glan Teifi/)).not.toHaveTextContent(/old|Stale/);
   });
 
-  it("offers Follow only where RDP accepts it", async () => {
+  it("offers Follow for both providers", async () => {
     await renderPage("nrw-glan-teifi-level");
-    expect(screen.queryByText("follow action")).not.toBeInTheDocument();
+    expect(screen.getByText("follow action")).toBeVisible();
     cleanup();
     await renderPage("ea-colwick-level");
     expect(screen.getByText("follow action")).toBeVisible();
