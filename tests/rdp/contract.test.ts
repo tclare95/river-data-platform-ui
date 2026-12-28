@@ -90,6 +90,15 @@ describe("catalogue geography", () => {
     return parseCatalogue({ ...body, data: [{ ...row, ...fields }] }).measurements[0];
   }
 
+  it("adds the public reference to a rain gauge that its provider does not name", async () => {
+    const parsed = await parseGeography({ watercourse, location: verified });
+    const reference = verified.evidence.split("/").at(-1);
+    const name = (more: object) => toPublicMeasurement({ ...parsed, ...more }).name;
+    expect(name({ name: "Rainfall station" })).toBe(`Rainfall station ${reference}`);
+    expect(name({ name: "Rainfall station", location: undefined })).toBe("Rainfall station");
+    expect(name({ name: "Stone" })).toBe("Stone");
+  });
+
   it("projects the verified river, position, precision and public evidence link", async () => {
     const parsed = await parseGeography({
       watercourse,
