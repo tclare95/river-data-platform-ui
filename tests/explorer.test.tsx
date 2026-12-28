@@ -1214,7 +1214,7 @@ describe("measurement explorer", () => {
         render(<MeasurementExplorer items={items} />);
         await readyTrace();
         expect(mapMock.panBy).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole("button", { name: /^Shardlow ·/ }));
+        fireEvent.click(await screen.findByRole("button", { name: /^Shardlow ·/ }));
         expect(await screen.findByRole("heading", { name: "Shardlow" })).toHaveFocus();
         expect(mapMock.panBy.mock.calls.map(([offset]) => offset)).toEqual(moves);
         expect(
