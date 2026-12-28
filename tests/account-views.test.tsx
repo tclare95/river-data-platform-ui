@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { accountViews } from "@/app/account/view-actions";
-import { Accounts } from "@/components/community";
+import { Accounts, loadClerk } from "@/components/community";
 import { MeasurementExplorer } from "@/components/measurement-explorer";
 import { SavedPanel } from "@/components/saved-explorer";
 import type { ViewRequest } from "@/lib/account-views";
@@ -14,8 +14,8 @@ const mocks = vi.hoisted(() => ({ auth: vi.fn(), useAuth: vi.fn(), post: vi.fn()
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth, clerkClient: vi.fn() }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.useAuth,
+  useClerk: () => ({}),
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
-  SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 // The Explorer keeps its panels when the map cannot start.
@@ -70,6 +70,11 @@ function signIn(userId: string | null) {
   mocks.auth.mockResolvedValue({ userId });
   mocks.useAuth.mockReturnValue({ userId, isLoaded: true });
 }
+// A signed-in browser, with Clerk already loaded.
+beforeAll(loadClerk);
+beforeEach(() => {
+  document.cookie = "__client_uat=1";
+});
 beforeEach(() => {
   for (const [name, value] of Object.entries({
     VERCEL_ENV: "preview",
