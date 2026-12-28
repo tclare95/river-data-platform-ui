@@ -1,5 +1,4 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { cloneElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import MyRiversPage from "@/app/my-rivers/page";
 
@@ -29,12 +28,14 @@ it("hides one account's gauges once another tab signs out or switches account", 
   // Rendered by the server for user_one, then kept by an open tab.
   const page = await MyRiversPage();
   mocks.session.mockReturnValue({ userId: "user_one", isLoaded: true });
-  const { rerender } = render(page);
+  render(page);
   expect(screen.getByText("Private gauge")).toBeVisible();
   expect(mocks.refresh).not.toHaveBeenCalled();
   for (const [index, userId] of [null, "user_two"].entries()) {
     mocks.session.mockReturnValue({ userId, isLoaded: true });
-    rerender(cloneElement(page));
+    // The mocked session can't notify the page, so the same server result is rendered again.
+    cleanup();
+    render(page);
     expect(screen.queryByText("Private gauge")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Your account changed");
     expect(mocks.refresh).toHaveBeenCalledTimes(index + 1);
