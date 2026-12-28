@@ -81,7 +81,7 @@ describe("Natural Resources Wales levels", () => {
   it("states the age of a paused gauge's reading and shows no recent change", async () => {
     await renderPage("nrw-corwen-level");
     const latest = screen.getByRole("region", { name: "Last known reading" });
-    expect(latest).toHaveTextContent(/Stale · 30 d \d+ h old when checked/);
+    expect(latest).toHaveTextContent(/Stale · 30 d \d+ h old/);
     const reading = await loadMeasurementLatest("nrw-corwen-level");
     expect(
       await loadObservationSummary(await measurement("nrw-corwen-level"), reading.latest),

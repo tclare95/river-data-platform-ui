@@ -188,10 +188,12 @@ withholds the whole estimate, though that gauge isn't labelled stale until 90 mi
 the row of a gauge older than 30 minutes gives its last reading time. The trace doesn't say whether a gauge's newest
 interval passed its checks, so that comes from the latest reading the page already has for the same interval.
 
-Ages use the server's time, because a slow device clock would make an old reading look recent. The Explorer page carries
-the time it was rendered, `ServerClock` adds the time elapsed since, and `src/lib/server-clock.ts` keeps the latest
+Ages use the server's time, because a slow device clock would make an old reading look recent. The Explorer and gauge pages carry
+the time they were rendered, `ServerClock` adds the time elapsed since, and `src/lib/server-clock.ts` keeps the latest
 estimate, so an old page or cached answer can't turn it back. Responses count from their `Date` header plus `Age`.
-Without a server time, RDP's verdict stands and the map shows the reading's time in place of a trend.
+Without a server time, RDP's verdict stands and the map shows the reading's time in place of a trend. Labels on
+an open page move on each minute, and at once when a sleeping tab is shown again, without another request. Recent changes
+give way to the last reading's time at three hours.
 
 A stale reading at least two days old also says how many days old it is.
 
