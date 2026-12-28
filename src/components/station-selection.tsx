@@ -98,7 +98,9 @@ export function StationSelection({
                           showFreshness
                         />
                       </p>
-                      <MeasurementAction action="follow" target={measurement.measurementId} />{" "}
+                      {measurement.source.followable ? (
+                        <MeasurementAction action="follow" target={measurement.measurementId} />
+                      ) : null}{" "}
                       {comparisonAction(measurement)}{" "}
                       <Link
                         className="link text-sm"

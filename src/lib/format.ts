@@ -11,6 +11,12 @@ export function formatTime(timestamp: string): string {
   return time.format(new Date(Date.parse(timestamp.replace(/(\.\d{3})\d+Z$/, "$1Z"))));
 }
 
+/** "30 days old" from two days on, when a date and time alone can pass for a current reading. */
+export function ageInDays(timestamp: string, now = Date.now()): string | null {
+  const days = Math.floor((now - Date.parse(timestamp.slice(0, 19) + "Z")) / 86_400_000);
+  return days >= 2 ? `${days.toLocaleString("en-GB")} days old` : null;
+}
+
 const clock = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London",
   hour: "2-digit",

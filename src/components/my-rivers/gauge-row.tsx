@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FRESHNESS_LABEL, NO_DEPTH, Time } from "@/components/latest-reading";
 import { Sparkline } from "@/components/my-rivers/sparkline";
 import { compareHref, COMPARE_SLOTS, needsMoreCompareAxes } from "@/lib/compare";
-import { formatClock, formatNumber, formatPeriod } from "@/lib/format";
+import { ageInDays, formatClock, formatNumber, formatPeriod } from "@/lib/format";
 import { hasCurrentChanges } from "@/lib/history/observation-summary";
 import { measurementPath, parameterLabel, qualityLabel } from "@/lib/labels";
 import { mapSelectionParams, type MapContext } from "@/lib/map-context";
@@ -126,6 +126,9 @@ function Headline({
 }) {
   if (!reading) return null;
   const quality = qualityLabel(reading.quality);
+  const freshness = freshnessAt(reading, measurement.expectedIntervalSeconds, now);
+  const time = reading.kind === "instantaneous" ? reading.observedAt : reading.endsAt;
+  const age = freshness !== "fresh" && time ? ageInDays(time, now) : null;
   return (
     <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
       <span className={value ? "text-lg font-semibold tabular-nums" : "text-ink-muted"}>
@@ -134,9 +137,10 @@ function Headline({
       <span className="text-sm text-ink-muted">
         {when} ·{" "}
         <span className="font-medium text-ink">
-          {FRESHNESS_LABEL[freshnessAt(reading, measurement.expectedIntervalSeconds, now)]}
+          {FRESHNESS_LABEL[freshness]}
           {quality && quality !== "Good" ? ` · ${quality}` : null}
         </span>
+        {age ? ` · ${age}` : null}
       </span>
     </p>
   );

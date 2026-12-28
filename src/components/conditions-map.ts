@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { formatClock, formatNumber } from "@/lib/format";
+import { ageInDays, formatClock, formatNumber } from "@/lib/format";
 import { shownFreshness } from "@/lib/freshness";
 import {
   isRecentReading,
@@ -57,7 +57,7 @@ function conditionsLabel(measurement: PublicMeasurement, data: SummaryResponse |
     measurement.expectedIntervalSeconds,
     now,
   );
-  if (freshness === "stale") return `${value} · Stale`;
+  if (freshness === "stale") return `${value} · ${ageInDays(latest.observedAt, now) ?? "Stale"}`;
   if (freshness === "unknown") return `${value} · Freshness unknown`;
   // Too old for a trend, which carries no time, but not stale: say when it was read instead.
   if (now - epochMs(latest.observedAt) > 2 * interval) {

@@ -42,7 +42,11 @@ export function Accounts({ enabled, children }: { enabled: boolean; children: Re
 const profile = { appearance: { elements: { profileSection__danger: { display: "none" } } } };
 
 export function AccountNav() {
-  return useContext(Enabled) ? <SessionNav /> : null;
+  return useContext(Enabled) ? (
+    <ul className="flex items-center gap-1">
+      <SessionNav />
+    </ul>
+  ) : null;
 }
 function SessionNav() {
   const { isLoaded, isSignedIn } = useAuth();

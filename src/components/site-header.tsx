@@ -19,7 +19,7 @@ export function SiteHeader() {
       >
         Skip to content
       </a>
-      <Container className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 py-2">
+      <Container className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 py-2 sm:gap-x-1">
         <Link
           href="/"
           className="flex min-h-10 items-center gap-2.5 rounded-md font-semibold tracking-tight"
@@ -27,15 +27,16 @@ export function SiteHeader() {
           <RiverMark />
           <span className="text-sm whitespace-nowrap sm:text-base">River Data Platform</span>
         </Link>
-        <nav aria-label="Main">
-          <ul className="flex flex-wrap items-center gap-1">
+        {/* On a phone, the account controls sit beside the name so that the links fit on one row. */}
+        <nav aria-label="Main" className="contents">
+          <ul className="order-last flex w-full flex-wrap items-center gap-1 sm:order-none sm:ml-auto sm:w-auto">
             {navigation.map((item) => (
               <li key={item.href}>
                 <NavLink href={item.href}>{item.label}</NavLink>
               </li>
             ))}
-            <AccountNav />
           </ul>
+          <AccountNav />
         </nav>
       </Container>
     </header>

@@ -278,6 +278,7 @@ function parseRainfall(value: unknown) {
           ? [
               {
                 provider,
+                label: PUBLIC_SOURCES[provider].label,
                 status: oneOf(["fresh", "stale", "expired", "unavailable", "failed", "unknown"])(
                   s.status,
                 ),

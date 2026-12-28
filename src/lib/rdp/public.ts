@@ -7,13 +7,25 @@
  */
 import type { Health, HistoryPage, Latest, Measurement } from "./contract";
 
-export type PublicSource = { label: string; attribution: string };
+export type PublicSource = {
+  label: string;
+  attribution: string;
+  /** RDP's community service accepts follows of this provider's measurements. */
+  followable?: true;
+};
 
 export const PUBLIC_SOURCES: Readonly<Record<string, PublicSource>> = Object.freeze({
   "environment-agency": {
     label: "Environment Agency",
     attribution:
       "Contains Environment Agency data licensed under the Open Government Licence v3.0.",
+    followable: true,
+  },
+  // The first two sentences are NRW's own attribution statement, word for word (metadata record NRW_DS116446).
+  "natural-resources-wales": {
+    label: "Natural Resources Wales",
+    attribution:
+      "Contains Natural Resources Wales information © Natural Resources Wales and Database Right. All rights Reserved. Licensed under the Open Government Licence v3.0.",
   },
 });
 
@@ -46,8 +58,13 @@ export type PublicMeasurement = {
   source: PublicSource;
 };
 
-const EA_STATION_RECORD =
-  /^https:\/\/environment\.data\.gov\.uk\/flood-monitoring\/id\/stations\/[a-zA-Z0-9_-]+$/;
+/** Each provider's public station pages: the only location evidence visitors are linked to. */
+const STATION_RECORDS: Readonly<Record<string, RegExp>> = {
+  "environment-agency":
+    /^https:\/\/environment\.data\.gov\.uk\/flood-monitoring\/id\/stations\/[a-zA-Z0-9_-]+$/,
+  "natural-resources-wales":
+    /^https:\/\/rivers-and-seas\.naturalresources\.wales\/station\/[1-9][0-9]{0,6}$/,
+};
 
 export function toPublicMeasurement(measure: Measurement): PublicMeasurement {
   const source = publicSource(measure);
@@ -66,9 +83,7 @@ export function toPublicMeasurement(measure: Measurement): PublicMeasurement {
       precisionMetres: location.precisionMetres,
     },
     locationEvidence:
-      measure.provider === "environment-agency" && evidence && EA_STATION_RECORD.test(evidence)
-        ? evidence
-        : undefined,
+      evidence && STATION_RECORDS[measure.provider]?.test(evidence) ? evidence : undefined,
     parameter: measure.parameter,
     unit: measure.unit,
     datum: measure.datum,
