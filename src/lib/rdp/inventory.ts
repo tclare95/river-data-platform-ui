@@ -7,6 +7,7 @@ import {
   type InventorySearch,
   type InventoryStation,
 } from "../inventory";
+import { stationName } from "../labels";
 import { SEARCH_RESULTS } from "../station-search";
 import { epochMs, isMeasurementId } from "./contract";
 import { RdpError } from "./errors";
@@ -191,7 +192,7 @@ function stationRows(
     stations.push({
       key,
       stationReference,
-      name: text(row.label) ?? stationReference ?? "Unnamed station",
+      name: stationName(text(row.label) ?? stationReference ?? "Unnamed station", stationReference),
       watercourse:
         watercourse.status === "provider_stated"
           ? (text(watercourse.name) ?? undefined)

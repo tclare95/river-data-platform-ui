@@ -5,6 +5,7 @@
  * stored by RDP and retrieved are provenance and pass through; internal source references, provider measure IDs,
  * error codes, health diagnostics, request IDs and upstream errors never do.
  */
+import { stationName } from "../labels";
 import type { Health, HistoryPage, Latest, Measurement } from "./contract";
 
 export type PublicSource = {
@@ -72,10 +73,12 @@ export function toPublicMeasurement(measure: Measurement): PublicMeasurement {
   if (!source) throw new Error("not public");
   const evidence = measure.location?.evidence;
   const location = measure.location?.status === "verified" ? measure.location : undefined;
+  const locationEvidence =
+    evidence && STATION_RECORDS[measure.provider]?.test(evidence) ? evidence : undefined;
   return {
     measurementId: measure.measurementId,
     stationId: measure.stationId,
-    name: measure.name,
+    name: stationName(measure.name, locationEvidence?.split("/").at(-1)),
     watercourseName:
       measure.watercourse?.status === "verified" ? measure.watercourse.name : undefined,
     position: location && {
@@ -83,8 +86,7 @@ export function toPublicMeasurement(measure: Measurement): PublicMeasurement {
       longitude: location.longitude,
       precisionMetres: location.precisionMetres,
     },
-    locationEvidence:
-      evidence && STATION_RECORDS[measure.provider]?.test(evidence) ? evidence : undefined,
+    locationEvidence,
     parameter: measure.parameter,
     unit: measure.unit,
     datum: measure.datum,

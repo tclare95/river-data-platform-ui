@@ -11,6 +11,13 @@ export function parameterLabel(parameter: string): string {
   return Object.hasOwn(PARAMETERS, parameter) ? PARAMETERS[parameter] : sentenceCase(parameter);
 }
 
+/** The Environment Agency labels most rain gauges only "Rainfall station", so add its reference to tell them apart. */
+export function stationName(name: string, reference: string | undefined): string {
+  return reference && name.trim().toLowerCase() === "rainfall station"
+    ? `Rainfall station ${reference}`
+    : name;
+}
+
 export function measurementPath(measurementId: string): string {
   return `/measurements/${encodeURIComponent(measurementId)}`;
 }

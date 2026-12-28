@@ -25,6 +25,7 @@ const mapMock = vi.hoisted(() => ({
   project: vi.fn(([lng, lat]: [number, number]) => ({ x: lng * 1000, y: lat * 1000 })),
   easeTo: vi.fn(),
   jumpTo: vi.fn(),
+  panBy: vi.fn(),
   create: vi.fn(),
   fitBounds: vi.fn(),
   setLngLat: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("maplibre-gl", () => ({
     project = mapMock.project;
     easeTo = mapMock.easeTo;
     jumpTo = mapMock.jumpTo;
+    panBy = mapMock.panBy;
     addLayer = mapMock.addLayer;
     addSource = mapMock.addSource;
     getSource = () =>
@@ -235,6 +237,7 @@ describe("measurement explorer", () => {
     mapMock.zoom = 8.5;
     mapMock.easeTo.mockClear();
     mapMock.jumpTo.mockClear();
+    mapMock.panBy.mockClear();
     mapMock.events = new EventTarget();
     mapMock.create.mockClear();
     mapMock.fitBounds.mockClear();
@@ -1186,6 +1189,58 @@ describe("measurement explorer", () => {
     openPanel("Stations");
     expect(stationList().getByRole("searchbox", { name: "Search" })).toHaveValue("stone");
     expect(stationList().getByRole("link", { name: "Stone Rainfall" })).toBeVisible();
+  });
+
+  it.each([
+    { size: "phone", y: 290, card: [8, 300, 382, 520], moves: [[0, 22]] },
+    { size: "phone", y: 150, card: [8, 300, 382, 520], moves: [] },
+    { size: "desktop", x: 850, y: 290, card: [820, 8, 1200, 400], width: 1250, moves: [[54, 0]] },
+  ])(
+    "moves the map on a $size only when the panel covers the chosen gauge ($y)",
+    async ({ x = 195, y, card: [left, top, right, bottom], width = 390, moves }) => {
+      addPublishedPositions();
+      const rect = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          if (this.classList.contains("maplibregl-map")) return new DOMRect(0, 0, width, 560);
+          if (this.closest(".explorer-station-panel"))
+            return this.classList.contains("explorer-station-panel")
+              ? new DOMRect(left, 292, right - left, 228)
+              : new DOMRect(left, top, right - left, bottom - top);
+          return new DOMRect();
+        });
+      mapMock.project.mockReturnValue({ x, y });
+      try {
+        render(<MeasurementExplorer items={items} />);
+        await readyTrace();
+        expect(mapMock.panBy).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: /^Shardlow ·/ }));
+        expect(await screen.findByRole("heading", { name: "Shardlow" })).toHaveFocus();
+        expect(mapMock.panBy.mock.calls.map(([offset]) => offset)).toEqual(moves);
+        expect(
+          vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/api/river/trace")),
+        ).toBe(false);
+      } finally {
+        rect.mockRestore();
+        mapMock.project.mockImplementation(([lng, lat]) => ({ x: lng * 1000, y: lat * 1000 }));
+      }
+    },
+  );
+
+  it("opens the linked gauge when a link from another page renders before the address changes", async () => {
+    addPublishedPositions();
+    window.history.replaceState(null, "", "/my-rivers");
+    render(
+      <MeasurementExplorer
+        items={items}
+        initialState={readExplorerState({ station: "ea-shardlow" })}
+      />,
+    );
+    await readyTrace();
+    expect(screen.getByRole("heading", { name: "Shardlow" })).toBeVisible();
+    expect(mapMock.create).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [-1.335368, 52.865431], zoom: 12 }),
+    );
   });
 
   it("distinguishes duplicate names and finds a provider reference only in the current area", async () => {

@@ -106,7 +106,7 @@ export function StationSelection({
                       ) : null}{" "}
                       {comparisonAction(measurement)}{" "}
                       <Link
-                        className="link text-sm"
+                        className="link text-sm whitespace-nowrap"
                         prefetch={false}
                         href={`${measurementPath(measurement.measurementId)}?range=month#history`}
                       >
