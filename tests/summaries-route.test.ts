@@ -73,7 +73,7 @@ describe("gauge summaries route", () => {
     const request = use(async (read) => {
       const answer = (await late(read)) as object;
       return "meta" in answer
-        ? { ...answer, meta: { ...(answer.meta as object), retrievedAt: new Date().toISOString() } }
+        ? { ...answer, meta: { ...(answer.meta as object), requestAsOf: new Date().toISOString() } }
         : answer;
     });
     const freshness = async () =>
