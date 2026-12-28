@@ -22,6 +22,7 @@ import {
   type Measurement,
 } from "./contract";
 import { RdpError } from "./errors";
+import { parseSummaries, readingFromLatest, type GaugeReading } from "./gauge-reading";
 import {
   isRiverCoordinate,
   isRiverDirection,
@@ -81,6 +82,8 @@ export type RdpClient = {
   listMeasurements(): Promise<Catalogue>;
   getMeasurement(id: string): Promise<Measurement>;
   getLatest(ids: readonly string[]): Promise<LatestBatch>;
+  /** Uncached: `gauge-readings.ts` shares each gauge between visitors. */
+  getSummaries(ids: readonly string[]): Promise<GaugeReading[]>;
   getHealth(id: string): Promise<Health>;
   getAggregate(id: string, resolution: Resolution): Promise<AggregateHistory>;
   getHistory(id: string, query: HistoryQuery): Promise<HistoryPage>;
@@ -264,6 +267,10 @@ export function createRdpClient(options: ClientOptions): RdpClient {
   const limitSlowReads = limitSlow(3, 12_000);
   const summaries = limitSlow(2, 8_000);
   const locates = limitSlow(2, 12_000);
+  // A full dashboard needs several batches. They queue here, so other reads keep two shared slots.
+  const limitBatches = limitSlow(2, 8_000);
+  /** An RDP release older than #223 refuses `summary=true`. Ask again after this time. */
+  let summariesRefusedUntil = 0;
   const limitSummaries: typeof limit = (run, signal) =>
     summaries(() => limitSlowReads(run, signal), signal);
   const limitLocates: typeof limit = (run, signal) =>
@@ -505,6 +512,35 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     );
   }
 
+  async function getSummaries(ids: readonly string[]): Promise<GaugeReading[]> {
+    const wanted = new Set(ids);
+    if (wanted.size < 1 || wanted.size !== ids.length || ids.length > RDP_LIMITS.latestBatch)
+      throw new RdpError("INVALID_QUERY");
+    const measures = await Promise.all(ids.map(getMeasurement));
+    const path = "/v1/measurements/latest";
+    const query = { ids: ids.join(",") };
+    if (now() >= summariesRefusedUntil) {
+      try {
+        return await call(
+          path,
+          { path, query: { ...query, summary: "true" }, timeoutMs: TIMEOUT_MS.short },
+          (body) => parseSummaries(body, measures),
+          limitBatches,
+        );
+      } catch (error) {
+        if (!(error instanceof RdpError) || error.status !== 400) throw error;
+        summariesRefusedUntil = now() + CACHE_TTL_MS.catalogue;
+      }
+    }
+    const { items, retrievedAt } = await call(
+      path,
+      { path, query, timeoutMs: TIMEOUT_MS.short },
+      (body) => parseLatest(body, measures),
+      limitBatches,
+    );
+    return items.map((item) => readingFromLatest(item, retrievedAt));
+  }
+
   async function getHealth(id: string): Promise<Health> {
     const measure = await getMeasurement(id);
     return cached(`health:${id}`, CACHE_TTL_MS.health, () =>
@@ -598,6 +634,7 @@ export function createRdpClient(options: ClientOptions): RdpClient {
     listMeasurements,
     getMeasurement,
     getLatest,
+    getSummaries,
     getHealth,
     getHistory,
     getAggregate,

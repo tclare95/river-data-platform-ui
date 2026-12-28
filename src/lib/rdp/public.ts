@@ -7,13 +7,19 @@
  */
 import type { Health, HistoryPage, Latest, Measurement } from "./contract";
 
-export type PublicSource = { label: string; attribution: string };
+export type PublicSource = {
+  label: string;
+  attribution: string;
+  /** RDP's community service accepts follows of this provider's measurements. */
+  followable?: true;
+};
 
 export const PUBLIC_SOURCES: Readonly<Record<string, PublicSource>> = Object.freeze({
   "environment-agency": {
     label: "Environment Agency",
     attribution:
       "Contains Environment Agency data licensed under the Open Government Licence v3.0.",
+    followable: true,
   },
   // The first two sentences are NRW's own attribution statement, word for word (metadata record NRW_DS116446).
   "natural-resources-wales": {

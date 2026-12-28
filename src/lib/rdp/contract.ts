@@ -249,7 +249,7 @@ export function string(value: unknown): string {
   return typeof value === "string" && value.length > 0 && value.length <= 2048 ? value : fail();
 }
 
-function nullable<T>(read: (value: unknown) => T) {
+export function nullable<T>(read: (value: unknown) => T) {
   return (value: unknown): T | null => (value === null ? null : read(value));
 }
 
@@ -261,7 +261,7 @@ export function integer(value: unknown): number {
   return Number.isSafeInteger(value) ? (value as number) : fail();
 }
 
-function boolean(value: unknown): boolean {
+export function boolean(value: unknown): boolean {
   return typeof value === "boolean" ? value : fail();
 }
 
@@ -287,9 +287,9 @@ export function timestamp(value: unknown): string {
 const nullableString = nullable(string);
 const nullableTimestamp = nullable(timestamp);
 const nullableFinite = nullable(finite);
-const freshness = oneOf(["fresh", "stale", "unknown"] as const);
-const availability = oneOf(["available", "no_observations", "unavailable"] as const);
-const convention = oneOf(["period_end", "period_start", "unverified"] as const);
+export const freshness = oneOf(["fresh", "stale", "unknown"] as const);
+export const availability = oneOf(["available", "no_observations", "unavailable"] as const);
+export const convention = oneOf(["period_end", "period_start", "unverified"] as const);
 const sourceState = oneOf(["unknown", "healthy", "failed"] as const);
 const persistenceState = oneOf(["unknown", "successful", "failed"] as const);
 
@@ -406,7 +406,7 @@ export function parseCatalogue(body: unknown): Catalogue {
 // ---------------------------------------------------------------------------------------------------------
 // Latest
 
-function parseInstantLatest(row: Json, measure: InstantMeasurement): InstantLatest {
+export function parseInstantLatest(row: Json, measure: InstantMeasurement): InstantLatest {
   const latest: InstantLatest = {
     kind: "instantaneous",
     measurementId: measurementId(row.measurementId),

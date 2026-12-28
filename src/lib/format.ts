@@ -17,6 +17,17 @@ export function ageInDays(timestamp: string, now = Date.now()): string | null {
   return days >= 2 ? `${days.toLocaleString("en-GB")} days old` : null;
 }
 
+const clock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** The UK time of day, for a recent moment whose date is already clear. */
+export function formatClock(timestamp: string): string {
+  return clock.format(new Date(Date.parse(timestamp.replace(/(\.\d{3})\d+Z$/, "$1Z"))));
+}
+
 export function formatNumber(
   value: number,
   unit: string,

@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementList } from "@/components/measurement-list";
+import { StationCard } from "@/components/my-rivers/gauge-row";
+import type { Gauge } from "@/lib/my-rivers";
 import { comparisonAxes } from "@/lib/compare";
 import { groupByStation } from "@/lib/discovery";
 import { createRdpClient, type RdpClient } from "@/lib/rdp/client";
@@ -15,6 +17,9 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
+}));
+vi.mock("@/components/community", () => ({
+  MeasurementAction: ({ action }: { action: string }) => <span>{action} action</span>,
 }));
 vi.mock("@/lib/rdp/server", () => ({ getRdpClient: () => client }));
 const { default: MeasurementPage } = await import("@/app/measurements/[id]/page");
@@ -80,7 +85,7 @@ describe("Natural Resources Wales levels", () => {
     const reading = await loadMeasurementLatest("nrw-corwen-level");
     expect(
       await loadObservationSummary(await measurement("nrw-corwen-level"), reading.latest),
-    ).toEqual({ status: "not_recent" });
+    ).toEqual({ status: "not_recent", observedAt: expect.any(String) });
   });
 
   it("shows the age in station lists, only for old readings", async () => {
@@ -90,6 +95,37 @@ describe("Natural Resources Wales levels", () => {
     const row = (name: RegExp) => screen.getByRole("link", { name }).closest("li")!;
     expect(row(/Corwen/)).toHaveTextContent("Stale · 30 days old");
     expect(row(/Glan Teifi/)).not.toHaveTextContent(/old|Stale/);
+  });
+
+  it("offers Follow only where RDP accepts it", async () => {
+    await renderPage("nrw-glan-teifi-level");
+    expect(screen.queryByText("follow action")).not.toBeInTheDocument();
+    cleanup();
+    await renderPage("ea-colwick-level");
+    expect(screen.getByText("follow action")).toBeVisible();
+  });
+
+  it("states the age of an old reading in My Rivers", async () => {
+    const now = Date.parse("2026-12-28T12:00:00Z");
+    const gauge: Gauge = {
+      measurement: await measurement("nrw-corwen-level"),
+      reading: {
+        kind: "instantaneous",
+        measurementId: "nrw-corwen-level",
+        status: "available",
+        freshness: "stale",
+        quality: null,
+        hourly: null,
+        readAt: "2026-12-28T12:00:00Z",
+        observedAt: "2026-11-27T16:45:00Z",
+        value: 0.578,
+        changes: null,
+      },
+    };
+    render(<StationCard gauges={[gauge]} now={now} showRiver={false} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Last reading 27 Nov, 16:45 · Stale · 30 days old",
+    );
   });
 
   it("keeps a gauge without a verified position listed and off the map", async () => {

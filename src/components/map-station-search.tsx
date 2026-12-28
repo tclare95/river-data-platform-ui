@@ -156,14 +156,14 @@ function nationalScope(
       const places = (entries: typeof coverage) =>
         entries.map(({ providerId, label }) => PROVIDER_PLACES[providerId] ?? label).join(", ");
       const missing = coverage.filter((entry) => !searched.includes(entry));
-      // Published gauges are always matched, even where the provider's own station list is not.
+      // Mapped gauges are always matched, even where the provider's own station list is not.
       const partly = missing.filter(({ label }) =>
         published.some(({ source }) => source.label === label),
       );
       const unsearched = missing.filter((entry) => !partly.includes(entry));
       return [
         `Searched ${providers.join(" and ")}`,
-        partly.length > 0 && `Published gauges only: ${places(partly)}`,
+        partly.length > 0 && `Mapped gauges only: ${places(partly)}`,
         unsearched.length > 0 && `Not searched: ${places(unsearched)}`,
         // A reused answer counted the matches of a broader query.
         search.exact && unpositioned && `${unpositioned} more without a map position`,
