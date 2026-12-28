@@ -177,8 +177,10 @@ Hourly and daily buckets are UTC calendar buckets. A clipped day uses the expect
 
 ### Recent level and flow summaries
 
-The latest published observation anchors the summary. It must be marked fresh by RDP and be within two
-expected intervals of now. The detail page reuses its latest reading. Map and catchment disclosures load
+The latest published observation anchors the summary. Changes run back
+from its own time and are shown until it is three hours old, stale or not, always with the time they end. After that
+only the last reading and its time are shown. Freshness itself is unchanged. The map's short trend labels carry no time, so
+they still need a fresh reading. The detail page reuses its latest reading. Map and catchment disclosures load
 on demand via `/api/measurements/{id}/summary`, under the measurement API rate-limit path.
 All three surfaces use the same cached RDP history adapter for one page of up to 1,500 readings spanning
 just over 24 hours. The chart’s whole-hour window can exclude the latest observations. A continued page
@@ -237,7 +239,7 @@ Native browser history records deliberate selections, map filters and applied ch
 
 ## Saved views and favourites
 
-`src/lib/saved.ts` keeps named views and favourite gauges in this browser's `localStorage`, under one versioned key. It needs no account and sends nothing to a server. Each item is a name and a query string. The query passes through the same parsers as a shared link when it is saved, displayed and opened. Names never enter a URL. A view stores settings and never readings. A rolling range is stored without dates.
+`src/lib/saved.ts` keeps named views and favourite gauges in this browser's `localStorage`, under one versioned key. It needs no account. Only My Rivers sends anything to this site's server: the public station IDs of favourites, never names or views. Each item is a name and a query string. The query passes through the same parsers as a shared link when it is saved, displayed and opened. Names never enter a URL. A view stores settings and never readings. A rolling range is stored without dates.
 
 Stored contents are untrusted, but a change only writes the entry it is about. Every other entry goes back exactly as stored, including unknown fields and parameters, entries that cannot be shown and fixed periods that this device's clock rejects. Entries that cannot be shown are counted in the panel, count towards the limit of 50 per list, and stay until the visitor removes them. Unreadable contents are left alone until the visitor clears them, and contents from a newer version are read-only. Each change starts from the current stored contents, so other tabs' items survive.
 
@@ -252,6 +254,19 @@ When signed in, the same panel also shows the account's views, stored by the [RD
 - An older service answers `invalid`. The panel then works as it does when signed out.
 
 `tests/fixtures/community-views.json` is an identical copy of the RDP contract, so change both together. Release a new Explorer URL parameter in RDP's `SavedViewRules` before saving it here, or account saves are refused.
+
+## My Rivers
+
+`/my-rivers` lists the visitor's gauges with the latest reading, recent change and 48 hours of history. It keeps no list of its own. Signed in, the server reads the account's follows through the community service. Signed out, or without accounts, the browser reads the favourites from `src/lib/saved.ts`. The two are never merged or copied. Only the chosen order is stored, under `rdp-ui:my-rivers-order`. Saved views come from the same device store and are listed by `SavedViews`, which is where account views would be added.
+
+- **Request**: the page shows names and links first, then makes one `GET /api/measurements/summaries`, with up to 100 `ids` or 50 `stations`. It is a private, uncached response and falls under the existing `/api/measurements/` firewall rule. Returning to the page after five minutes reads again.
+- **Withdrawn gauges**: one unpublished ID makes RDP refuse a whole batch, so IDs are filtered against the published catalogue first and the rest are listed as no longer published. If a gauge is withdrawn in between, the batch is read once more without it.
+- **Shared readings** (`src/lib/gauge-readings.ts`): each gauge has one entry for all visitors, for five minutes from RDP's answer. The order is this instance's memory, Vercel Runtime Cache, then RDP in batches of 20, two at a time within the adapter's limits. Failures aren't kept. A slow, failed or paused Runtime Cache counts as a miss. Reads from RDP are bounded by the catalogue and not by the number of visitors.
+- **Honesty**: freshness is worked out again from the observation time whenever a reading is served, and each minute in an open page, using the server's clock. Changes follow the gauge page's rule, so they end at the reading's own time, say so when it is stale, and are hidden once it is three hours old. A null change is unavailable, and sparklines break at null hours.
+- **Older RDP release**: a 400 for `summary=true` falls back to plain `latest` for five minutes. Rows then show no change or sparkline.
+- **Upstream rainfall** is a link to the station's trace, because a trace is one slow request per gauge.
+
+Runtime Cache costs $0.48 per million reads and $4.80 per million writes in `dub1` (December 2026), in 8 KB units. A reading is about 1 KB, so each is one unit. At 20 gauges and three visits a day per person, 100 people make at most 180,000 reads and 180,000 writes a month, about $0.95. At 10,000 people reads reach 18 million, $8.64, and writes stop at one per gauge every five minutes: 1.4 million for 157 gauges, $6.51. Instance memory lowers both. Hobby includes 1 million reads and 200,000 writes, then pauses the cache, and the page keeps working from memory and RDP.
 
 ## Accounts and community requests
 

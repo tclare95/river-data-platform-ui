@@ -44,12 +44,12 @@ describe("observation summary route", () => {
     );
   });
 
-  it("keeps the last known value but skips history for stale measurements", async () => {
+  it("keeps the last known value but skips history past three hours", async () => {
     const request = useTransport();
     const response = await getSummary("ea-shardlow-flow");
     expect(await response.json()).toMatchObject({
       latest: { freshness: "stale", value: expect.any(Number) },
-      summary: { status: "not_recent" },
+      summary: { status: "not_recent", observedAt: expect.stringContaining("T08:45") },
     });
     expect(request.mock.calls.map(([call]) => call.path)).not.toContain(
       "/v1/measurements/ea-shardlow-flow/observations",

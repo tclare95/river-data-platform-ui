@@ -1891,7 +1891,7 @@ describe("measurement explorer", () => {
           observedAt: "2026-11-19T09:00:00Z",
           value: 21.4,
         },
-        summary: { status: "not_recent" },
+        summary: { status: "not_recent", observedAt: "2026-11-19T09:00:00Z" },
       }),
     );
     vi.stubGlobal("fetch", fetchSummary);
@@ -1907,7 +1907,7 @@ describe("measurement explorer", () => {
     const disclosure = within(summary.closest("details")!);
     expect(await disclosure.findByText("21.4 m3/s")).toBeVisible();
     expect(disclosure.getByText("Stale")).toBeVisible();
-    expect(disclosure.getByText("No recent reading")).toBeVisible();
+    expect(disclosure.getByText("Last reading 19 Nov, 09:00")).toBeVisible();
     expect(fetchSummary).toHaveBeenCalledExactlyOnceWith(
       "/api/measurements/ea-shardlow-flow/summary",
       { signal: expect.any(AbortSignal) },

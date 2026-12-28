@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { HOUR_MS, isRecentReading, summarizeObservations } from "@/lib/history/observation-summary";
+import {
+  hasCurrentChanges,
+  HOUR_MS,
+  isRecentReading,
+  summarizeObservations,
+} from "@/lib/history/observation-summary";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 
 const END = Date.parse("2026-11-26T12:00:00Z");
@@ -135,5 +140,18 @@ describe("observation summaries", () => {
     expect(isRecentReading({ ...latest, freshness: "stale" }, QUARTER, END)).toBe(false);
     expect(isRecentReading({ ...latest, freshness: "unknown" }, QUARTER, END)).toBe(false);
     expect(isRecentReading(latest, QUARTER, END + 2 * QUARTER + 1)).toBe(false);
+  });
+
+  it("shows changes from a stale reading for three hours, and none of unknown freshness", () => {
+    const latest: PublicLatest = {
+      kind: "instantaneous",
+      status: "available",
+      freshness: "stale",
+      quality: null,
+      ...reading(0, 1),
+    };
+    expect(hasCurrentChanges(latest, END + 3 * HOUR_MS)).toBe(true);
+    expect(hasCurrentChanges(latest, END + 3 * HOUR_MS + 1)).toBe(false);
+    expect(hasCurrentChanges({ ...latest, freshness: "unknown" }, END)).toBe(false);
   });
 });

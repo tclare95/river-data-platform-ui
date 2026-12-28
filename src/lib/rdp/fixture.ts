@@ -12,6 +12,7 @@ import type { RdpTransport } from "./transport";
 import { UPSTREAM_MEASUREMENTS_PATH } from "./upstream-measurements";
 
 const QUARTER_HOUR = 15 * 60 * 1000;
+const HOUR = 4 * QUARTER_HOUR;
 
 type FixtureMeasure = {
   wire: Record<string, unknown>;
@@ -213,6 +214,62 @@ function latest(measure: FixtureMeasure, now: number) {
     quality: at === null ? null : JSON.stringify("Good"),
     freshness: freshnessAt(at, now),
     errorCode: null,
+  };
+}
+
+/** RDP's `latest?summary=true` item: no value is offered across a missing interval. */
+function summary(measure: FixtureMeasure, now: number) {
+  const current: Record<string, unknown> = latest(measure, now);
+  for (const field of ["periodStart", "periodEnd", "labelAgeSeconds"]) delete current[field];
+  const last = newest(measure, now);
+  const at = (t: number) =>
+    last === null || t > last || measure.missing?.(t / QUARTER_HOUR)
+      ? null
+      : measure.sample(t / QUARTER_HOUR);
+  const between = (from: number, to: number) =>
+    Array.from({ length: (to - from) / QUARTER_HOUR }, (_, i) => at(from + i * QUARTER_HOUR));
+  const total = (values: (number | null)[]) =>
+    values.includes(null)
+      ? null
+      : round(
+          values.reduce<number>((sum, v) => sum + v!, 0),
+          1,
+        );
+  const currentHour = Math.floor(now / HOUR) * HOUR;
+  const hourly = (value: (values: (number | null)[]) => number | null) =>
+    Array.from({ length: 49 }, (_, i) => {
+      const hour = currentHour - (48 - i) * HOUR;
+      return [iso(hour), value(between(hour, hour + HOUR))];
+    });
+  if (isTotal(measure)) {
+    const [from, to] = [currentHour - 25 * HOUR, currentHour - HOUR];
+    const day = between(from, to);
+    return {
+      ...current,
+      hourly: hourly(total),
+      last24Hours: {
+        from: iso(from),
+        to: iso(to),
+        labelConvention: "period_end",
+        expectedIntervals: day.length,
+        eligibleIntervals: day.filter((value) => value !== null).length,
+        totalMm: total(day),
+      },
+    };
+  }
+  return {
+    ...current,
+    datum: measure.wire.datum,
+    changes: [1, 6, 24].map((hours) => {
+      const from = last === null ? null : last - hours * HOUR;
+      const whole = from !== null && !between(from, last! + QUARTER_HOUR).includes(null);
+      return {
+        hours,
+        from: whole ? iso(from) : null,
+        change: whole ? round(at(last!)! - at(from)!, 3) : null,
+      };
+    }),
+    sparkline: hourly((values) => values.findLast((value) => value !== null) ?? null),
   };
 }
 
@@ -469,6 +526,11 @@ export function createFixtureTransport(now: () => number = Date.now): RdpTranspo
       const ids = (query.ids ?? "").split(",");
       const measures = ids.map(find);
       if (measures.some((measure) => !measure)) throw new RdpError("MEASUREMENT_NOT_FOUND", 404);
+      if (query.summary === "true")
+        return {
+          data: measures.map((measure) => summary(measure!, at)),
+          meta: { from: iso(at), to: iso(at), requestAsOf: iso(at), partial: false },
+        };
       return {
         data: measures.map((measure) => latest(measure!, at)),
         meta: { retrievedAt: iso(at), partial: false },

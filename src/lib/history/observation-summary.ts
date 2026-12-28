@@ -36,13 +36,36 @@ export function isRecentReading(latest: PublicLatest | null, intervalMs: number,
   return age >= 0 && age <= 2 * intervalMs;
 }
 
+/**
+ * Changes run back from the latest reading's own time, so a late reading still has useful ones. Past this age they say
+ * too little about the river now. The reading can already be stale, so always show the time beside the change.
+ */
+export const MAX_CHANGE_AGE_MS = 3 * HOUR_MS;
+
+export function hasCurrentChanges(latest: PublicLatest | null, now: number) {
+  if (
+    latest?.kind !== "instantaneous" ||
+    latest.status !== "available" ||
+    latest.freshness === "unknown" ||
+    latest.value === null ||
+    latest.observedAt === null
+  ) {
+    return false;
+  }
+  const age = now - epochMs(latest.observedAt);
+  return age >= 0 && age <= MAX_CHANGE_AGE_MS;
+}
+
 type Comparison = { hours: (typeof WINDOWS)[number]; change: number | null };
 type Trend = "Rising" | "Falling" | "Broadly stable";
 
 export type ObservationSummary =
-  | { status: "latest_unavailable" | "not_recent" | "history_unavailable" | "insufficient" }
+  | { status: "latest_unavailable" | "history_unavailable" | "insufficient" }
+  | { status: "not_recent"; observedAt: string }
   | {
       status: "available";
+      /** The latest reading, which every change runs up to. */
+      to: string;
       changes: Comparison[];
       recent: { rate: number; trend: Trend; from: string; elapsedMinutes: number } | null;
       day: { min: number; max: number; sparkline: [number, number][] } | null;
@@ -122,6 +145,6 @@ export function summarizeObservations(
   }
 
   return recent || day || changes.some(({ change }) => change !== null)
-    ? { status: "available", changes, recent, day }
+    ? { status: "available", to: latest.observedAt, changes, recent, day }
     : { status: "insufficient" };
 }
