@@ -13,6 +13,9 @@ export function SiteFooter() {
         <a className="link" href="/about#safety">
           Safety
         </a>
+        <a className="link" href="/privacy">
+          Privacy
+        </a>
       </Container>
     </footer>
   );
