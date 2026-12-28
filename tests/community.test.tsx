@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cloneElement } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,7 +7,13 @@ import { isReverificationHint, reverificationError } from "@clerk/shared/authori
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { community } from "@/lib/community";
 import { deleteMyAccount } from "@/app/account/actions";
-import { AccountNav, Accounts, DeleteAccount, MeasurementAction } from "@/components/community";
+import {
+  AccountNav,
+  Accounts,
+  DeleteAccount,
+  loadClerk,
+  MeasurementAction,
+} from "@/components/community";
 import AccountPage from "@/app/account/page";
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   deleteUser: vi.fn(),
   signOut: vi.fn(),
+  openSignIn: vi.fn(),
   verify: vi.fn(),
   revalidate: vi.fn(),
   refresh: vi.fn(),
@@ -29,7 +36,7 @@ vi.mock("@clerk/nextjs/server", () => ({
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.session,
-  useClerk: () => ({ signOut: mocks.signOut }),
+  useClerk: () => ({ signOut: mocks.signOut, openSignIn: mocks.openSignIn }),
   // Clerk's hook: on the server's hint, check the person, then call once more.
   useReverification: (call: (id: string) => Promise<object>) => async (id: string) => {
     const result = await call(id);
@@ -39,7 +46,6 @@ vi.mock("@clerk/nextjs", () => ({
   },
   UserButton: mocks.userButton,
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
-  SignInButton: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -47,6 +53,11 @@ vi.mock("next/navigation", async (original) => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("next/server", () => ({ connection: vi.fn() }));
+// A signed-in browser, with Clerk already loaded.
+beforeAll(loadClerk);
+beforeEach(() => {
+  document.cookie = "__client_uat=1";
+});
 beforeEach(() => {
   vi.stubGlobal("fetch", mocks.fetch);
   vi.stubEnv("RDP_DATA_MODE", "live");

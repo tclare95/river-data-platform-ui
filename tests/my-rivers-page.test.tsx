@@ -1,15 +1,25 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import MyRiversPage from "@/app/my-rivers/page";
+import { Accounts, loadClerk } from "@/components/community";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), refresh: vi.fn(), followed: vi.fn() }));
-vi.mock("@clerk/nextjs", () => ({ useAuth: mocks.session }));
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: mocks.session,
+  useClerk: () => ({}),
+  ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("next/server", () => ({ connection: vi.fn() }));
 vi.mock("@/app/account/actions", () => ({}));
 vi.mock("@/lib/rdp/server", () => ({ getRdpMode: () => "live" }));
 vi.mock("@/lib/followed", () => ({ loadFollowed: mocks.followed }));
 
+// A signed-in browser, with Clerk already loaded.
+beforeAll(loadClerk);
+beforeEach(() => {
+  document.cookie = "__client_uat=1";
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -26,7 +36,7 @@ it("hides one account's gauges once another tab signs out or switches account", 
     follows: [{ key: "ea-a", label: "Private gauge", measurementId: "ea-a", status: "published" }],
   });
   // Rendered by the server for user_one, then kept by an open tab.
-  const page = await MyRiversPage();
+  const page = <Accounts enabled>{await MyRiversPage()}</Accounts>;
   mocks.session.mockReturnValue({ userId: "user_one", isLoaded: true });
   render(page);
   expect(screen.getByText("Private gauge")).toBeVisible();
