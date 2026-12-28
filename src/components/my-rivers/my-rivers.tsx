@@ -109,7 +109,7 @@ export function MyRivers({ follows }: { follows: readonly Follow[] | null }) {
             </Link>
           }
         >
-          {follows ? "Choose Follow on a gauge." : "Choose Add favourite on a gauge."}
+          {follows ? "Choose Follow on a gauge." : "Choose Add to My Rivers on a gauge."}
         </EmptyState>
         <SavedViews gauges={[]} />
       </>

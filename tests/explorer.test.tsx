@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INVENTORY_DEBOUNCE_MS } from "@/components/inventory-map";
@@ -1243,6 +1244,77 @@ describe("measurement explorer", () => {
       }
     },
   );
+
+  it("finds and opens a gauge before the map code has loaded", async () => {
+    addPublishedPositions();
+    render(<MeasurementExplorer items={items} />);
+    fireEvent.click(screen.getByRole("button", { name: "Find gauge" }));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "shardlow" } });
+    fireEvent.click(screen.getByRole("option", { name: /Shardlow/ }));
+    const panel = within(screen.getByRole("region", { name: "Shardlow" }));
+    expect(panel.getByRole("link", { name: "Water level" })).toHaveAttribute(
+      "href",
+      "/measurements/ea-shardlow-level",
+    );
+    expect(mapMock.create).not.toHaveBeenCalled();
+    await readyTrace();
+    expect(mapMock.jumpTo).toHaveBeenCalledExactlyOnceWith({
+      center: [-1.335368, 52.865431],
+      zoom: 12,
+    });
+  });
+
+  it("opens the search when Find gauge was tapped before the page was ready", async () => {
+    const page = document.createElement("div");
+    document.body.append(page);
+    page.innerHTML = renderToString(<MeasurementExplorer items={items} />);
+    const early = within(page).getByRole("button", { name: "Find gauge" });
+    early.focus();
+    // jsdom has no focus ring rules: a tapped button is focused without one.
+    const matches = vi.spyOn(early, "matches").mockReturnValue(true);
+    render(<MeasurementExplorer items={items} />, { container: page, hydrate: true });
+    expect(await screen.findByRole("combobox")).toHaveFocus();
+    matches.mockRestore();
+  });
+
+  it("moves the map when the Catchment panel covers the traced gauge", async () => {
+    addPublishedPositions();
+    let bottom = 0;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("maplibregl-map")) return new DOMRect(0, 0, 390, 560);
+      if (this.id.endsWith("-catchment-panel")) return new DOMRect(8, 300, 374, bottom - 300);
+      return new DOMRect();
+    });
+    const height = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500);
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes("/api/river/trace")
+        ? catchmentTrace()
+        : String(url).includes("/api/river/upstream-measurements")
+          ? catchmentResults()
+          : historyResponse(url),
+    );
+    mapMock.project.mockReturnValue({ x: 195, y: 290 });
+    try {
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      fireEvent.click(await screen.findByRole("button", { name: /^Shardlow ·/ }));
+      bottom = 520;
+      fireEvent.click(await screen.findByRole("button", { name: "Trace upstream" }));
+      await screen.findByText(/in the modelled|No published measurements found/);
+      // 520 less 48% of the map's height is as high as the panel can reach.
+      expect(mapMock.panBy).toHaveBeenLastCalledWith([0, 34]);
+      const moves = mapMock.panBy.mock.calls.length;
+      // Once the rainfall has arrived, the map stays where the person puts it.
+      openPanel("Layers");
+      expect(mapMock.panBy).toHaveBeenCalledTimes(moves);
+    } finally {
+      rect.mockRestore();
+      height.mockRestore();
+      mapMock.project.mockImplementation(([lng, lat]) => ({ x: lng * 1000, y: lat * 1000 }));
+    }
+  });
 
   it("opens the linked gauge when a link from another page renders before the address changes", async () => {
     addPublishedPositions();
@@ -3886,8 +3958,8 @@ describe("measurement explorer", () => {
       const map = within(screen.getByRole("region", { name: "River map" }));
       await user.click(await map.findByRole("button", { name: /^Shardlow ·/ }));
       vi.mocked(fetch).mockClear();
-      await user.click(screen.getByRole("button", { name: "Add favourite" }));
-      expect(screen.getByRole("button", { name: "Remove favourite" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Add to My Rivers" }));
+      expect(screen.getByRole("button", { name: "Remove from My Rivers" })).toBeInTheDocument();
       expect(screen.getByText("Saved on this device only")).toBeInTheDocument();
       expect(fetch).not.toHaveBeenCalled();
 
@@ -3903,7 +3975,7 @@ describe("measurement explorer", () => {
       expect(mapMock.create).toHaveBeenLastCalledWith(
         expect.objectContaining({ center: [-1.335368, 52.865431], zoom: 12 }),
       );
-      await user.click(screen.getByRole("button", { name: "Remove favourite" }));
+      await user.click(screen.getByRole("button", { name: "Remove from My Rivers" }));
       openPanel("Saved");
       expect(savedPanel().getByText("Add favourites from station details")).toBeInTheDocument();
     });
@@ -3927,7 +3999,7 @@ describe("measurement explorer", () => {
       fireEvent.click(savedPanel().getByRole("button", { name: station.name }));
       expect(await screen.findByRole("heading", { name: station.name })).toBeInTheDocument();
       expect(params()).toMatchObject({ inventory: "ea:rain", zoom: "12.000" });
-      expect(screen.getByRole("button", { name: "Remove favourite" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove from My Rivers" })).toBeInTheDocument();
     });
 
     it("says when saved gauges are withdrawn, keeps the rest and never removes them itself", async () => {
@@ -4021,11 +4093,13 @@ describe("measurement explorer", () => {
       )!.measurement.stationId;
       window.history.replaceState(null, "", `/?station=${stationId}`);
       const { unmount } = render(<MeasurementExplorer items={items} />);
-      expect(await screen.findByRole("button", { name: "Remove favourite" })).toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "Remove from My Rivers" }),
+      ).toBeInTheDocument();
       unmount();
       window.history.replaceState(null, "", "/?inventory=ea:4007");
       render(<MeasurementExplorer items={items} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Remove favourite" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Remove from My Rivers" }));
       expect(JSON.parse(localStorage.getItem(SAVED_STORAGE_KEY)!).favourites).toEqual([]);
     });
 

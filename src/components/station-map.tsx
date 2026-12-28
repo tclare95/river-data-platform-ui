@@ -1,6 +1,5 @@
 "use client";
 
-import "maplibre-gl/dist/maplibre-gl.css";
 import {
   useCallback,
   useEffect,
@@ -98,6 +97,24 @@ const MARKER_REACH = 24;
 const SLOW_TRACE_MS = 4_000;
 // Longer than the route's 30 s limit, so its own answer normally arrives first.
 const TRACE_TIMEOUT_MS = 35_000;
+
+/** Moves the map just far enough to show a marker that a panel covers. `top` is as high as the panel can reach. */
+function uncover(map: MapLibreMap, marker: TracePoint, card: DOMRect, top: number) {
+  const frame = map.getContainer().getBoundingClientRect();
+  const point = map.project(marker);
+  const x = frame.left + point.x;
+  const y = frame.top + point.y;
+  if (
+    x + MARKER_REACH <= card.left ||
+    x - MARKER_REACH >= card.right ||
+    y + MARKER_REACH <= card.top ||
+    y - MARKER_REACH >= card.bottom
+  )
+    return;
+  // The panels sit below the map's middle on a phone and to the right elsewhere.
+  const beside = card.left - frame.left > frame.width / 3;
+  map.panBy(beside ? [x + MARKER_REACH - card.left, 0] : [0, y + MARKER_REACH - top]);
+}
 
 function TraceProgress() {
   const [slow, setSlow] = useState(false);
@@ -221,6 +238,7 @@ export function StationMap({
   });
   // A shared link's gauge counts as just chosen, unless the link also sets the map position.
   const revealGauge = useRef(!initialView);
+  const revealTrace = useRef(!initialView);
   const [styleReady, setStyleReady] = useState(false);
   const [renderer, setRenderer] = useState<{
     map: MapLibreMap;
@@ -449,6 +467,7 @@ export function StationMap({
           if (document.getElementById(detailsId)?.contains(document.activeElement)) {
             panelFocus.current = true;
           }
+          revealTrace.current = true;
           setPanel("catchment");
           if (fromMap) {
             select(undefined);
@@ -512,8 +531,8 @@ export function StationMap({
     let map: MapLibreMap | undefined;
     const element = container.current!;
 
-    import("maplibre-gl")
-      .then((library) => {
+    Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")])
+      .then(([library]) => {
         if (!active) return;
         library.setWorkerUrl(
           new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString(),
@@ -599,6 +618,7 @@ export function StationMap({
     if (activePanel === next) {
       setPanel(null);
     } else {
+      if (next === "catchment") revealTrace.current = true;
       panelFocus.current = true;
       setPanel(next);
     }
@@ -1055,33 +1075,23 @@ export function StationMap({
   });
 
   const activeStation = inventorySelected ?? selected;
-  // A gauge just chosen can sit under its own panel. Move the map only then, and only as far as needed.
+  // A gauge just chosen or traced can sit under its own panel. Move the map only then, and only as far as needed.
   useEffect(() => {
-    const panel = document.getElementById(detailsId);
-    const card = panel?.firstElementChild?.getBoundingClientRect();
-    if (!revealGauge.current || !map || !activeStation || !panel || !card) return;
-    revealGauge.current = false;
-    const frame = map.getContainer().getBoundingClientRect();
-    const { x, y } = map.project([
-      activeStation.position.longitude,
-      activeStation.position.latitude,
-    ]);
-    const left = frame.left + x;
-    const top = frame.top + y;
-    if (
-      left + MARKER_REACH <= card.left ||
-      left - MARKER_REACH >= card.right ||
-      top + MARKER_REACH <= card.top ||
-      top - MARKER_REACH >= card.bottom
-    )
-      return;
-    // The panel sits below the map's middle on a phone and to the right elsewhere.
-    const beside = card.left - frame.left > frame.width / 3;
-    map.panBy(
-      beside
-        ? [left + MARKER_REACH - card.left, 0]
-        : [0, top + MARKER_REACH - panel.getBoundingClientRect().top],
-    );
+    if (!map) return;
+    const station = document.getElementById(detailsId);
+    const card = station?.firstElementChild?.getBoundingClientRect();
+    if (revealGauge.current && activeStation && station && card) {
+      revealGauge.current = false;
+      const { longitude, latitude } = activeStation.position;
+      uncover(map, [longitude, latitude], card, station.getBoundingClientRect().top);
+    }
+    const catchmentPanel = document.getElementById(`${panelId}-catchment-panel`);
+    if (revealTrace.current && point && catchmentPanel && activePanel === "catchment") {
+      // The panel grows as the rainfall arrives, up to 48% of the map (globals.css).
+      revealTrace.current = discovery?.status === "loading";
+      const card = catchmentPanel.getBoundingClientRect();
+      uncover(map, point, card, card.bottom - map.getContainer().clientHeight * 0.48);
+    }
   });
   const awaitingInventory =
     !inventorySettled || (!!lookupBbox && inventoryLookup?.key !== inventoryKey);
@@ -1211,7 +1221,7 @@ export function StationMap({
         aria-label="Map tools"
         className="relative flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line p-1.5 [@media(scripting:none)]:hidden"
       >
-        {map && !unavailable && (
+        {!unavailable && (
           <MapStationSearch
             published={mappedStations}
             inventory={inventory.view}
@@ -1342,6 +1352,7 @@ export function StationMap({
                     {tracedFromStation && catchment && upstreamRainfall ? (
                       <Button
                         onClick={() => {
+                          revealTrace.current = true;
                           panelFocus.current = true;
                           setPanel("catchment");
                         }}

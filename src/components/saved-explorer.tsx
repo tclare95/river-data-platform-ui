@@ -78,10 +78,13 @@ export function FavouriteButton({
             ? deviceStore.removeFavourite(...queries)
             : deviceStore.addFavourite(name, queries[0]);
           if (result !== "saved") setMessage(failures[result]);
-          else setMessage(favourite ? "Favourite removed" : "Saved on this device only");
+          else setMessage(favourite ? "Removed" : "Saved on this device only");
         }}
       >
-        {favourite ? "Remove favourite" : "Add favourite"}
+        {/* Signed in, My Rivers lists follows instead. */}
+        <ForAccount fallback={favourite ? "Remove from My Rivers" : "Add to My Rivers"}>
+          {() => (favourite ? "Remove favourite" : "Add favourite")}
+        </ForAccount>
       </Button>
       <span ref={status} role="status" className="block">
         {message}

@@ -233,6 +233,12 @@ export function MapStationSearch({
   const optionId = (key: string) => `${id}-option-${key}`;
   const activeId = active < 0 ? undefined : optionId(results[active].key);
 
+  // On a slow connection, someone can tap Find gauge before this code arrives. A tap focuses it without a focus ring.
+  useEffect(() => {
+    const toggle = document.getElementById(id + "-toggle");
+    if (toggle?.matches(":focus:not(:focus-visible)")) toggle.click();
+  }, [id]);
+
   useEffect(() => {
     if (!open) return;
     input.current?.focus({ preventScroll: true });

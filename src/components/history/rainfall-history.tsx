@@ -18,9 +18,9 @@ import { timeTicks } from "@/components/history/history-chart";
 import {
   RainfallModeControl,
   RainfallTotalsNote,
-  RainfallTotalsPlot,
   RainfallTotalValue,
 } from "@/components/history/rainfall-totals";
+import { RainfallTotalsPlot } from "@/components/history/rainfall-totals-plot";
 import { ROWS_PER_PAGE } from "@/components/history/observation-table";
 import { Time } from "@/components/latest-reading";
 import { EmptyState } from "@/components/states";

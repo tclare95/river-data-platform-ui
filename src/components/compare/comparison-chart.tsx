@@ -18,7 +18,7 @@ import {
   InspectionTime,
 } from "@/components/compare/comparison-table";
 import { IsolatedDot, timeTicks, valueAxis } from "@/components/history/history-chart";
-import { RainfallTotalsPlot } from "@/components/history/rainfall-totals";
+import { RainfallTotalsPlot } from "@/components/history/rainfall-totals-plot";
 import { RainfallBars } from "@/components/history/rainfall-history";
 import { Time } from "@/components/latest-reading";
 import {
