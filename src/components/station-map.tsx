@@ -12,6 +12,7 @@ import {
   type SetStateAction,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { Button } from "@/components/button";
 import { CatchmentRain } from "./catchment-rain";
@@ -37,6 +38,7 @@ import {
 } from "@/lib/rainfall-map";
 import { inventoryViewport, type InventoryStation } from "@/lib/inventory";
 import { classifyStation, matchesStation, type StationFilters } from "@/lib/station-markers";
+import { cx } from "@/lib/cx";
 import type { OverviewItem } from "@/lib/overview";
 import { StationSelection } from "./station-selection";
 import { MapStationSearch, type SearchTarget } from "./map-station-search";
@@ -239,12 +241,18 @@ export function StationMap({
   // A shared link's gauge counts as just chosen, unless the link also sets the map position.
   const revealGauge = useRef(!initialView);
   const revealTrace = useRef(!initialView);
+  // Whether the person has moved the map since they last asked for a trace.
+  const movedMap = useRef(false);
   const [styleReady, setStyleReady] = useState(false);
   const [renderer, setRenderer] = useState<{
     map: MapLibreMap;
     library: typeof import("maplibre-gl");
   }>();
   const [status, setStatus] = useState<"loading" | "ready" | "tiles" | "unavailable">("loading");
+  const [mapAttempt, setMapAttempt] = useState(0);
+  const [searchCenter, setSearchCenter] = useState<TracePoint>();
+  const retryId = useId();
+  const lostFocus = useRef(false);
   const [selectedId, select] = useState(initialStationId);
   const [filters, setFilters] = useState<StationFilters>(
     initialContext.filters ?? { type: "", availability: "" },
@@ -286,10 +294,13 @@ export function StationMap({
       : undefined,
   );
   const request = useRef<AbortController>(null);
+  // A shared link's trace, until it starts or the person chooses something else.
+  const linkedTrace = useRef(initialTrace);
   const discoveryRequest = useRef<AbortController>(null);
 
   const cancelTrace = useCallback(() => {
     setChoosingTracePoint(false);
+    linkedTrace.current = undefined;
     request.current?.abort();
     setTracePending(false);
     // A shared link can have a point before either route has loaded.
@@ -347,7 +358,8 @@ export function StationMap({
     discoveryRequest.current?.abort();
     setTrace(undefined);
     setPanel(null);
-    document.getElementById(traceButtonId)?.focus({ preventScroll: true });
+    if (unavailable) focusMap();
+    else document.getElementById(traceButtonId)?.focus({ preventScroll: true });
   };
 
   const findMeasurements = useCallback(async (point: TracePoint, upstreamResult: TraceResult) => {
@@ -397,6 +409,7 @@ export function StationMap({
         onCommit,
       }: { previous?: Trace; displayDirection?: RiverDirection; onCommit?: () => void } = {},
     ) => {
+      linkedTrace.current = undefined;
       request.current?.abort();
       if (previous?.[direction]) {
         onCommit?.();
@@ -461,13 +474,14 @@ export function StationMap({
   const selectPoint = useCallback(
     (point: TracePoint, fromMap = false) => {
       setChoosingTracePoint(false);
+      movedMap.current = false;
       void traceFrom(point, "upstream", {
         onCommit: () => {
           pushMapChange.current = true;
           if (document.getElementById(detailsId)?.contains(document.activeElement)) {
             panelFocus.current = true;
           }
-          revealTrace.current = true;
+          revealTrace.current = !movedMap.current;
           setPanel("catchment");
           if (fromMap) {
             select(undefined);
@@ -530,6 +544,16 @@ export function StationMap({
     let active = true;
     let map: MapLibreMap | undefined;
     const element = container.current!;
+    // A failed attempt can leave parts of a map behind.
+    element.replaceChildren();
+    const fail = () => {
+      if (!active) return;
+      lostFocus.current = element.contains(document.activeElement);
+      setChoosingTracePoint(false);
+      // A map that worked has already moved to the last search result.
+      if (map) setSearchCenter(undefined);
+      setStatus("unavailable");
+    };
 
     Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")])
       .then(([library]) => {
@@ -540,7 +564,9 @@ export function StationMap({
         map = new library.Map({
           container: element,
           style: "https://tiles.openfreemap.org/styles/positron",
-          ...initialCamera,
+          // After a retry, return to where the person had moved the map.
+          ...((mapAttempt && readMapContext(new URLSearchParams(location.search)).view) ||
+            initialCamera),
           cooperativeGestures: true,
           dragRotate: false,
           pitchWithRotate: false,
@@ -559,47 +585,83 @@ export function StationMap({
         map.on("error", () => {
           if (active) setStatus((current) => (current === "unavailable" ? current : "tiles"));
         });
-        map.on("webglcontextlost", () => {
-          if (active) setStatus("unavailable");
+        map.on("webglcontextlost", fail);
+        map.on("movestart", ({ originalEvent }) => {
+          // Only the person's own movements have one.
+          if (!originalEvent) return;
+          movedMap.current = true;
+          revealGauge.current = false;
+          revealTrace.current = false;
         });
         setRenderer({ map, library });
-        if (initialTrace) {
-          const { point, direction, showCatchment, hiddenRoutes, bothDirections } = initialTrace;
-          const previous = { point, showCatchment, hiddenRoutes };
-          void traceFrom(point, direction, { previous }).then((completed) => {
-            if (
-              active &&
-              completed &&
-              !completed.signal.aborted &&
-              completed.result?.matchStatus === "Matched" &&
-              (direction === "downstream" || bothDirections)
-            ) {
-              const other = direction === "downstream" ? "upstream" : "downstream";
-              void traceFrom(point, other, {
-                previous: { ...previous, [direction]: completed.result },
-                displayDirection: direction,
-              });
-            }
-          });
-        }
       })
-      .catch(() => {
-        if (active) setStatus("unavailable");
-      });
+      .catch(fail);
 
+    return () => {
+      active = false;
+      map?.remove();
+    };
+  }, [initialCamera, mapAttempt]);
+
+  // A shared link's trace starts once, apart from the map, so that the map arriving late can't replace a later choice.
+  useEffect(() => {
+    let active = true;
+    async function start() {
+      await null;
+      const link = linkedTrace.current;
+      if (!link || !active) return;
+      const { point, direction, showCatchment, hiddenRoutes, bothDirections } = link;
+      const previous = { point, showCatchment, hiddenRoutes };
+      const completed = await traceFrom(point, direction, { previous });
+      if (
+        completed &&
+        !completed.signal.aborted &&
+        completed.result?.matchStatus === "Matched" &&
+        (direction === "downstream" || bothDirections)
+      ) {
+        const other = direction === "downstream" ? "upstream" : "downstream";
+        await traceFrom(point, other, {
+          previous: { ...previous, [direction]: completed.result },
+          displayDirection: direction,
+        });
+      }
+    }
+    void start();
     return () => {
       active = false;
       request.current?.abort();
       discoveryRequest.current?.abort();
-      map?.remove();
     };
-  }, [initialCamera, initialTrace, traceFrom]);
+  }, [traceFrom]);
 
   const unavailable = status === "unavailable";
-  const activePanel =
-    unavailable && panel !== "comparison" && panel !== "layers" && panel !== "saved"
-      ? "stations"
-      : panel;
+  // Without a map, the station list fills its place until a gauge is chosen.
+  const listInPlace = unavailable && !selectedId && !inventoryKey;
+  const activePanel = panel ?? (listInPlace ? "stations" : null);
+
+  function retryMap() {
+    flushSync(() => {
+      setRenderer(undefined);
+      setStyleReady(false);
+      setStatus("loading");
+      setMapAttempt((attempt) => attempt + 1);
+    });
+    container.current?.focus({ preventScroll: true });
+  }
+
+  /** Where focus goes when the control that had it has gone. */
+  function focusMap() {
+    if (unavailable) {
+      panelFocus.current = true;
+      focusSelection.current = true;
+    } else container.current?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (unavailable && lostFocus.current)
+      document.getElementById(retryId)?.focus({ preventScroll: true });
+    lostFocus.current = false;
+  }, [unavailable, retryId]);
 
   // Opening a saved item replaces the map. The panel and selection effects below can move focus on.
   useEffect(() => {
@@ -625,12 +687,11 @@ export function StationMap({
   }
 
   function closePanel() {
-    if (!activePanel || (unavailable && activePanel === "stations")) return;
+    if (!activePanel || (listInPlace && activePanel === "stations")) return;
     setPanel(null);
     document.getElementById(`${panelId}-${activePanel}`)?.focus({ preventScroll: true });
   }
   const map = renderer?.map;
-  const [searchCenter, setSearchCenter] = useState<TracePoint>();
 
   function selectSearchResult(target: SearchTarget) {
     if (target.published) selectPublished(target.published.stationId);
@@ -650,7 +711,7 @@ export function StationMap({
   const inventorySelected =
     inventorySelection?.station ??
     (inventoryLookup?.key === inventoryKey ? inventoryLookup?.station : undefined);
-  const inventorySettled = !["moving", "loading"].includes(inventory.view.status);
+  const inventorySettled = unavailable || !["moving", "loading"].includes(inventory.view.status);
 
   const sharedInventoryPosition =
     inventoryKey === initialContext.inventory ? initialContext.inventoryPosition : undefined;
@@ -665,8 +726,6 @@ export function StationMap({
   const lookupBbox = lookupArea?.status === "area" ? lookupArea.bbox : undefined;
   useEffect(() => {
     if (
-      !map ||
-      unavailable ||
       !inventoryKey ||
       !lookupBbox ||
       !inventorySettled ||
@@ -689,15 +748,7 @@ export function StationMap({
       },
     );
     return () => controller.abort();
-  }, [
-    inventoryKey,
-    lookupBbox,
-    inventoryLookup,
-    inventorySelected,
-    inventorySettled,
-    map,
-    unavailable,
-  ]);
+  }, [inventoryKey, lookupBbox, inventoryLookup, inventorySelected, inventorySettled]);
 
   const publishedMeasurements = useMemo(
     () =>
@@ -1077,7 +1128,7 @@ export function StationMap({
   const activeStation = inventorySelected ?? selected;
   // A gauge just chosen or traced can sit under its own panel. Move the map only then, and only as far as needed.
   useEffect(() => {
-    if (!map) return;
+    if (!map || unavailable) return;
     const station = document.getElementById(detailsId);
     const card = station?.firstElementChild?.getBoundingClientRect();
     if (revealGauge.current && activeStation && station && card) {
@@ -1096,7 +1147,8 @@ export function StationMap({
   const awaitingInventory =
     !inventorySettled || (!!lookupBbox && inventoryLookup?.key !== inventoryKey);
   const inventoryUnavailable =
-    inventoryLookup?.unavailable || inventory.view.status === "unavailable";
+    inventoryLookup?.unavailable ||
+    (unavailable ? !lookupBbox : inventory.view.status === "unavailable");
   const selectionKey = inventorySelected
     ? `inventory:${inventorySelected.key}`
     : selected
@@ -1178,7 +1230,7 @@ export function StationMap({
     pushMapChange.current = true;
     select(undefined);
     setInventorySelection(undefined);
-    container.current?.focus({ preventScroll: true });
+    focusMap();
   }
 
   const upstreamRainfall =
@@ -1194,7 +1246,7 @@ export function StationMap({
     { name: "stations", label: "Stations" },
     { name: "layers", label: "Layers" },
   ];
-  if (!unavailable) panelButtons.push({ name: "catchment", label: "Catchment" });
+  panelButtons.push({ name: "catchment", label: "Catchment" });
   if (items.length) {
     panelButtons.push({ name: "comparison", label: `Compare (${comparisonCount})` });
   }
@@ -1221,13 +1273,15 @@ export function StationMap({
         aria-label="Map tools"
         className="relative flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line p-1.5 [@media(scripting:none)]:hidden"
       >
-        {!unavailable && (
-          <MapStationSearch
-            published={mappedStations}
-            inventory={inventory.view}
-            onSelect={selectSearchResult}
-          />
-        )}
+        <MapStationSearch
+          published={mappedStations}
+          inventory={
+            unavailable && inventory.view.status !== "ready"
+              ? { status: "unavailable" }
+              : inventory.view
+          }
+          onSelect={selectSearchResult}
+        />
         {!unavailable && (
           <Button
             id={traceButtonId}
@@ -1248,7 +1302,7 @@ export function StationMap({
             id={`${panelId}-${name}`}
             disabled={
               (name === "catchment" && !trace) ||
-              (unavailable && name === "stations" && activePanel === name)
+              (listInPlace && name === "stations" && activePanel === name)
             }
             aria-expanded={activePanel === name}
             aria-controls={`${panelId}-${name}-panel`}
@@ -1271,12 +1325,27 @@ export function StationMap({
           className="h-full rounded-b-lg bg-canvas data-[tracing=true]:[&_.maplibregl-canvas]:cursor-crosshair [@media(scripting:none)]:hidden"
         />
         {unavailable ? (
-          <ErrorState title="River map unavailable" className="m-2">
-            Browse the station list.
+          <ErrorState
+            title="River map unavailable"
+            className="m-2"
+            action={
+              <Button id={retryId} onClick={retryMap}>
+                Retry map
+              </Button>
+            }
+          >
+            You can still find gauges.
           </ErrorState>
         ) : null}
-        {!unavailable && (status !== "ready" || choosingTracePoint || tracePending) ? (
-          <div className="absolute top-2 left-2 z-20 max-w-[min(26rem,calc(100%-4rem))] space-y-2 rounded-md bg-surface p-2 text-sm shadow [@media(scripting:none)]:hidden">
+        {(!unavailable && status !== "ready") || choosingTracePoint || tracePending ? (
+          <div
+            className={cx(
+              "space-y-2 text-sm [@media(scripting:none)]:hidden",
+              unavailable
+                ? "px-3 pt-1"
+                : "absolute top-2 left-2 z-20 max-w-[min(26rem,calc(100%-4rem))] rounded-md bg-surface p-2 shadow",
+            )}
+          >
             <p role="status" className="text-ink-muted">
               {choosingTracePoint ? (
                 "Select a river point to trace upstream"
@@ -1293,7 +1362,10 @@ export function StationMap({
                 <Button
                   onClick={() => {
                     cancelTrace();
-                    document.getElementById(traceButtonId)?.focus({ preventScroll: true });
+                    const next = unavailable
+                      ? heading.current
+                      : document.getElementById(traceButtonId);
+                    next?.focus({ preventScroll: true });
                   }}
                 >
                   Cancel trace
@@ -1318,12 +1390,14 @@ export function StationMap({
           hidden={
             activePanel !== null ||
             choosingTracePoint ||
-            (!activeStation && !inventoryKey && !stationMissing) ||
-            unavailable
+            (!activeStation && !inventoryKey && !stationMissing)
           }
-          className="explorer-station-panel pointer-events-none [@media(scripting:none)]:hidden"
+          className={cx(
+            "[@media(scripting:none)]:hidden",
+            unavailable ? "p-2" : "explorer-station-panel pointer-events-none",
+          )}
         >
-          {activeStation && selectionKey && !unavailable ? (
+          {activeStation && selectionKey ? (
             <StationSelection
               selectionKey={selectionKey}
               name={activeStation.name}
@@ -1387,7 +1461,7 @@ export function StationMap({
               </p>
               {gauges ? favouriteAction(activeStation.name, gauges) : null}
             </StationSelection>
-          ) : stationMissing && !unavailable ? (
+          ) : stationMissing ? (
             <div className="pointer-events-auto rounded-lg bg-surface shadow-md">
               <EmptyState
                 title="Station unavailable"
@@ -1395,7 +1469,7 @@ export function StationMap({
                   <Button
                     onClick={() => {
                       select(undefined);
-                      container.current?.focus({ preventScroll: true });
+                      focusMap();
                     }}
                   >
                     Clear selection
@@ -1403,7 +1477,7 @@ export function StationMap({
                 }
               />
             </div>
-          ) : inventoryKey && !unavailable ? (
+          ) : inventoryKey ? (
             <div className="pointer-events-auto rounded-lg bg-surface shadow-md">
               {awaitingInventory ? (
                 <div className="space-y-2 p-3">
@@ -1533,9 +1607,9 @@ export function StationMap({
           {...panelProps("catchment")}
           role="region"
           aria-label="Catchment"
-          className={`${panelClass} space-y-2`}
+          className={unavailable ? "space-y-2 p-3" : `${panelClass} space-y-2`}
         >
-          {trace && !unavailable ? (
+          {trace ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 {trace ? (

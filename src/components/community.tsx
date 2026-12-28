@@ -209,27 +209,22 @@ const labels = {
   reject: "Reject",
 };
 
-/**
- * Renders `children` for the signed-in account, and `fallback` when signed out or without accounts. Until that is known
- * it renders `pending`, or `fallback` if there is none.
- */
+/** Whether this person is probably signed in, but Clerk hasn't yet said. */
+export function useAccountPending() {
+  const session = useContext(Session);
+  return session !== null && !session.isLoaded && session.signInState !== "failed";
+}
+
+/** Renders `children` for the signed-in account, and `fallback` when signed out or without accounts. */
 export function ForAccount(props: {
   children: (userId: string) => ReactNode;
   fallback: ReactNode;
-  pending?: ReactNode;
 }) {
   return useContext(Session) ? <SessionAccount {...props} /> : props.fallback;
 }
-function SessionAccount({
-  children,
-  fallback,
-  pending = fallback,
-}: Parameters<typeof ForAccount>[0]) {
-  const session = useContext(Session);
+function SessionAccount({ children, fallback }: Parameters<typeof ForAccount>[0]) {
   const { userId, isLoaded } = useSession();
-  // Clerk can be blocked, and then nobody can say who is signed in.
-  if (!isLoaded) return session?.signInState === "failed" ? fallback : pending;
-  return userId ? children(userId) : fallback;
+  return isLoaded && userId ? children(userId) : fallback;
 }
 
 /** Calls `onChange` when the person signs out, in or switches account. */

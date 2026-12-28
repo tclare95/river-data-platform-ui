@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@/components/button";
-import { ForAccount, MeasurementAction } from "@/components/community";
+import { ForAccount, MeasurementAction, useAccountPending } from "@/components/community";
 import { useAccountViews } from "@/components/use-account-views";
 import { changeAccountViews, sameViewName, type ViewChange } from "@/lib/account-views";
 import {
@@ -58,11 +58,7 @@ type FavouriteProps = {
 };
 /** Only when signed out. Signed in, My Rivers lists follows, so Follow is the one way to add a gauge. */
 export function FavouriteButton(props: FavouriteProps) {
-  return (
-    <ForAccount fallback={<DeviceFavourite {...props} />} pending={null}>
-      {() => null}
-    </ForAccount>
-  );
+  return <ForAccount fallback={<DeviceFavourite {...props} />}>{() => null}</ForAccount>;
 }
 function DeviceFavourite({ name, queries }: FavouriteProps) {
   const saved = useSaved();
@@ -72,7 +68,8 @@ function DeviceFavourite({ name, queries }: FavouriteProps) {
   useEffect(() => {
     if (message) status.current?.scrollIntoView?.({ block: "nearest" });
   }, [message]);
-  if (saved.status !== "ready") return null;
+  // Someone signed in shouldn't see it while Clerk loads. If Clerk is blocked, it is all that can be offered.
+  if (useAccountPending() || saved.status !== "ready") return null;
   const favourite = saved.favourites.some((item) =>
     queries.some((query) => sameFavourite(item.query, query)),
   );

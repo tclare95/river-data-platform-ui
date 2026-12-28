@@ -35,7 +35,7 @@ Server Components can fetch RDP data directly for HTML rendering; add Route Hand
 
 Use Server Components by default; isolate interactive components. No generic repository/service abstraction until actual duplication justifies it.
 
-Recharts draws the history chart. MapLibre GL JS loads in the browser for the Explorer river map. Both are large, so they load apart from the page: Find gauge and the station panel work before the map arrives, and the latest reading never waits for the chart. The first page must not import `recharts`.
+Recharts draws the history chart. MapLibre GL JS loads in the browser for the Explorer river map. Both are large, so they load apart from the page: Find gauge and the station panel work before the map arrives, and the latest reading never waits for the chart. If either fails to load, the rest keeps working and its place offers a retry (`lazy-part.tsx` for charts). The first page must not import `recharts`.
 
 ## RDP adapter
 
