@@ -8,13 +8,14 @@ import { deviceStore, SAVED_STORAGE_KEY } from "@/lib/saved";
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
+  clerkStatus: "ready",
   change: vi.fn(),
   list: vi.fn(),
   refresh: vi.fn(),
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: mocks.useAuth,
-  useClerk: () => ({}),
+  useClerk: () => ({ status: mocks.clerkStatus }),
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 const router = { refresh: mocks.refresh };
@@ -36,11 +37,14 @@ beforeEach(() => {
   document.cookie = "__client_uat=1";
   accounts = { user_one: ["ea-one"], user_two: [] };
   mocks.list.mockImplementation(async (userId: string) => ({ following: accounts[userId] }));
-  mocks.change.mockImplementation(async (action: string, key: string) => {
+  // As the server does: the session decides, and a page showing another account is refused.
+  mocks.change.mockImplementation(async (action: string, key: string, shownTo: string) => {
+    if (shownTo !== current) return { error: "Switched", switched: true };
     const rest = accounts[current].filter((item) => item !== key);
     accounts[current] = action === "follow" ? [...rest, key] : rest;
-    return { userId: current, following: accounts[current] };
+    return { following: accounts[current] };
   });
+  mocks.clerkStatus = "ready";
   signIn("user_one");
 });
 afterEach(() => {
@@ -72,7 +76,7 @@ it("shows what is already followed from one read, and changes every place togeth
   expect(place("Panel").getByText("Following")).toBeVisible();
   expect(place("Other").getByRole("button", { name: "Follow" })).toBeVisible();
   await userEvent.click(place("Panel").getByRole("button", { name: "Unfollow" }));
-  expect(mocks.change).toHaveBeenCalledExactlyOnceWith("unfollow", "ea-one");
+  expect(mocks.change).toHaveBeenCalledExactlyOnceWith("unfollow", "ea-one", "user_one");
   for (const name of ["Panel", "Saved"])
     expect(await place(name).findByRole("button", { name: "Follow" })).toBeVisible();
   expect(place("Panel").getByText("Unfollowed")).toBeVisible();
@@ -125,7 +129,7 @@ it("forgets one account's follows for the next, and on signing out", async () =>
   rerender(page());
   expect(screen.queryByText("Following")).toBeNull();
   expect(await place("Panel").findByRole("button", { name: "Follow" })).toBeVisible();
-  await act(async () => late({ userId: "user_one", following: ["ea-one", "ea-two"] }));
+  await act(async () => late({ following: ["ea-one", "ea-two"] }));
   expect(screen.queryByText("Following")).toBeNull();
   signIn(null);
   rerender(page());
@@ -163,4 +167,60 @@ it("offers the device's list only when signed out, and leaves it untouched", asy
     expect(screen.getByRole("button", { name: "Remove from My Rivers" })).toBeVisible(),
   );
   expect(localStorage.getItem(SAVED_STORAGE_KEY)).toBe(before);
+});
+
+it.each(["follow", "unfollow", "request"] as const)(
+  "refuses to %s once another tab has switched account, then shows the right one",
+  async (action) => {
+    accounts = { user_one: ["ea-one"], user_two: ["ea-one"] };
+    const target = action === "follow" ? "ea-two" : "ea-one";
+    const both = () => (
+      <Accounts enabled>
+        <section aria-label="Panel">
+          <MeasurementAction action={action === "request" ? action : "follow"} target={target} />
+        </section>
+        <section aria-label="Other">
+          <MeasurementAction action="follow" target="ea-one" />
+        </section>
+      </Accounts>
+    );
+    const { rerender } = render(both());
+    await place("Other").findByText("Following");
+    // Clerk in this tab hasn't noticed yet.
+    current = "user_two";
+    await userEvent.click(place("Panel").getByRole("button"));
+    expect(mocks.change).toHaveBeenCalledExactlyOnceWith(action, target, "user_one");
+    expect(await place("Panel").findByText(/Your account changed in another tab/)).toBeVisible();
+    expect(screen.queryByText("Following")).toBeNull();
+    expect(accounts).toEqual({ user_one: ["ea-one"], user_two: ["ea-one"] });
+
+    signIn("user_two");
+    rerender(both());
+    expect(await place("Other").findByText("Following")).toBeVisible();
+    expect(mocks.list).toHaveBeenLastCalledWith("user_two");
+    expect(place("Panel").getByText(/Nothing was saved/)).toBeVisible();
+  },
+);
+
+it("reads the account page again when Unfollow there is refused", async () => {
+  render(
+    <Accounts enabled>
+      <AccountSession userId="user_one" following={["ea-one"]}>
+        <MeasurementAction action="unfollow" target="ea-one" />
+      </AccountSession>
+    </Accounts>,
+  );
+  current = "user_two";
+  await userEvent.click(screen.getByRole("button", { name: "Unfollow" }));
+  expect(await screen.findByText(/Nothing was saved/)).toBeVisible();
+  expect(screen.queryByText(/^Saved/)).toBeNull();
+  expect(mocks.refresh).toHaveBeenCalled();
+});
+
+it("offers the device's list when Clerk is blocked", async () => {
+  mocks.clerkStatus = "error";
+  signIn(null, false);
+  render(page());
+  expect(await screen.findByRole("button", { name: "Add to My Rivers" })).toBeVisible();
+  expect(mocks.list).not.toHaveBeenCalled();
 });

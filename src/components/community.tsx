@@ -15,15 +15,16 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
-import { changeMeasurement } from "@/app/account/actions";
 import type { CommunityAction } from "@/lib/community";
 import {
   changeFollow,
   getFollows,
+  getRefused,
   giveFollows,
   keepFollows,
   loadFollows,
   needFollows,
+  sendChange,
   subscribeFollows,
 } from "@/lib/follows";
 import { Button } from "./button";
@@ -183,9 +184,10 @@ export function AccountSession({
   const { userId: current, isLoaded } = useSession();
   const router = useRouter();
   const changed = isLoaded && current !== userId;
+  const refused = useSyncExternalStore(subscribeFollows, getRefused, () => null);
   useEffect(() => {
-    if (changed) router.refresh();
-  }, [changed, current, router]);
+    if (changed || refused) router.refresh();
+  }, [changed, refused, current, router]);
   const mine = isLoaded && current === userId;
   useEffect(() => {
     if (mine) giveFollows(userId, following);
@@ -223,8 +225,10 @@ function SessionAccount({
   fallback,
   pending = fallback,
 }: Parameters<typeof ForAccount>[0]) {
+  const session = useContext(Session);
   const { userId, isLoaded } = useSession();
-  if (!isLoaded) return pending;
+  // Clerk can be blocked, and then nobody can say who is signed in.
+  if (!isLoaded) return session?.signInState === "failed" ? fallback : pending;
   return userId ? children(userId) : fallback;
 }
 
@@ -249,12 +253,25 @@ export function MeasurementAction(props: Props) {
 }
 function SessionAction(props: Props) {
   const { userId, isLoaded } = useSession();
+  const refused = useSyncExternalStore(subscribeFollows, getRefused, () => null);
   if (!isLoaded) return null;
   if (!userId) return <SignIn>Sign in to {labels[props.action].toLowerCase()}</SignIn>;
   const key = userId + props.target;
-  if (props.action === "follow")
-    return <FollowButton key={key} userId={userId} target={props.target} />;
-  return <Save key={key} userId={userId} {...props} />;
+  return (
+    <>
+      {props.action === "follow" ? (
+        <FollowButton key={key} userId={userId} target={props.target} />
+      ) : (
+        <Save key={key} userId={userId} {...props} />
+      )}
+      {/* Outside the keyed control, so it is still there once Clerk reports the new account. */}
+      {refused === props.target && (
+        <span role="alert" className="text-sm text-danger">
+          Your account changed in another tab. Nothing was saved.
+        </span>
+      )}
+    </>
+  );
 }
 
 /** Follows or unfollows. Every one on the page shares the same list. */
@@ -270,9 +287,9 @@ function FollowButton({ userId, target }: { userId: string; target: string }) {
   const change = () =>
     start(async () => {
       setMessage(undefined);
-      const error = await changeFollow(userId, following ? "unfollow" : "follow", target);
-      setMessage(error);
-      setChanged(!error);
+      const result = await changeFollow(userId, following ? "unfollow" : "follow", target);
+      if ("error" in result) setMessage(result.error);
+      setChanged("following" in result);
     });
   const failed = follows?.status === "failed";
   const ready = follows?.status === "ready";
@@ -334,13 +351,12 @@ function Save({ action, target, userId }: Props & { userId: string }) {
         onClick={() =>
           start(async () => {
             try {
-              if (action === "unfollow") {
-                const error = await changeFollow(userId, action, target);
-                return error ? setMessage(error) : setSaved(true);
-              }
-              const result = await changeMeasurement(action, target);
-              if ("error" in result) setMessage(result.error);
-              else setSaved(true);
+              const result = await (action === "unfollow"
+                ? changeFollow(userId, action, target)
+                : sendChange(userId, action, target));
+              if ("switched" in result) return;
+              if ("error" in result) return setMessage(result.error);
+              setSaved(true);
             } catch {
               setMessage("Couldn’t save. Try again.");
             }

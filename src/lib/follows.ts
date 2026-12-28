@@ -1,4 +1,5 @@
 import { accountFollows, changeMeasurement } from "@/app/account/actions";
+import type { CommunityAction } from "@/lib/community";
 
 /** One account's follows, kept in memory for this visit. */
 export type Follows = {
@@ -30,6 +31,7 @@ export function subscribeFollows(listener: () => void) {
 /** Forgets every account but this one. Null when signed out. */
 export function keepFollows(userId: string | null) {
   if (follows && follows.userId !== userId) set(null);
+  if (!userId) refuse(null);
 }
 
 export async function loadFollows(userId: string) {
@@ -54,24 +56,45 @@ export function giveFollows(userId: string, keys: readonly string[]) {
   if (!sending) ready(userId, keys);
 }
 
-/** Returns a message if it failed. The service answers with the whole list, so every control agrees. */
+/** The gauge whose change was refused because another tab had switched account. */
+let refused: string | null = null;
+export const getRefused = () => refused;
+function refuse(key: string | null) {
+  if (refused === key) return;
+  refused = key;
+  listeners.forEach((listener) => listener());
+}
+
+/** Every change names the account on screen, and the server refuses it for any other. */
+export async function sendChange(userId: string, action: CommunityAction, key: string) {
+  refuse(null);
+  const result = await changeMeasurement(action, key, userId).catch(() => ({
+    error: "Couldn’t save. Try again.",
+  }));
+  if (!("switched" in result)) return result;
+  // This list may be another account's now. The right one is read once Clerk reports who is signed in.
+  if (follows?.userId === userId) set({ userId, status: "failed", keys: new Set() });
+  refuse(key);
+  return { switched: true } as const;
+}
+
+/** The service answers with the whole list, so every control agrees. */
 export async function changeFollow(userId: string, action: "follow" | "unfollow", key: string) {
   sending++;
   changes++;
-  const result = await changeMeasurement(action, key).catch(() => ({
-    error: "Couldn’t save. Try again.",
-  }));
+  const result = await sendChange(userId, action, key);
   sending--;
+  if ("switched" in result) return result;
   // After signing out or switching account, nothing is kept.
   const shown = follows?.userId === userId;
-  if ("following" in result && result.userId === userId) {
+  if ("following" in result) {
     if (shown) ready(userId, result.following);
-    return undefined;
+    return result;
   }
   // It may have been saved even so.
   if (shown) {
     set(null);
     void loadFollows(userId);
   }
-  return "error" in result ? result.error : "Your account changed. Refresh the page.";
+  return result;
 }
