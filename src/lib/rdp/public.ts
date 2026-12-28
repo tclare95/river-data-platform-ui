@@ -26,6 +26,7 @@ export const PUBLIC_SOURCES: Readonly<Record<string, PublicSource>> = Object.fre
     label: "Natural Resources Wales",
     attribution:
       "Contains Natural Resources Wales information © Natural Resources Wales and Database Right. All rights Reserved. Licensed under the Open Government Licence v3.0.",
+    followable: true,
   },
 });
 
