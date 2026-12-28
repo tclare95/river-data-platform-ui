@@ -1195,9 +1195,17 @@ describe("measurement explorer", () => {
     { size: "phone", y: 290, card: [8, 300, 382, 520], moves: [[0, 22]] },
     { size: "phone", y: 150, card: [8, 300, 382, 520], moves: [] },
     { size: "desktop", x: 850, y: 290, card: [820, 8, 1200, 400], width: 1250, moves: [[54, 0]] },
+    { size: "phone", y: 290, card: [8, 300, 382, 520], link: "", moves: [[0, 22]] },
+    {
+      size: "phone",
+      y: 290,
+      card: [8, 300, 382, 520],
+      link: "&lon=-1.3&lat=52.9&zoom=12",
+      moves: [],
+    },
   ])(
-    "moves the map on a $size only when the panel covers the chosen gauge ($y)",
-    async ({ x = 195, y, card: [left, top, right, bottom], width = 390, moves }) => {
+    "moves the map on a $size only when the panel covers the chosen gauge ($y, link $link)",
+    async ({ x = 195, y, card: [left, top, right, bottom], width = 390, link, moves }) => {
       addPublishedPositions();
       const rect = vi
         .spyOn(Element.prototype, "getBoundingClientRect")
@@ -1211,11 +1219,20 @@ describe("measurement explorer", () => {
         });
       mapMock.project.mockReturnValue({ x, y });
       try {
-        render(<MeasurementExplorer items={items} />);
-        await readyTrace();
-        expect(mapMock.panBy).not.toHaveBeenCalled();
-        fireEvent.click(await screen.findByRole("button", { name: /^Shardlow ·/ }));
-        expect(await screen.findByRole("heading", { name: "Shardlow" })).toHaveFocus();
+        if (link !== undefined) {
+          const query = `station=ea-shardlow${link}`;
+          const state = readExplorerState(Object.fromEntries(new URLSearchParams(query)));
+          window.history.replaceState(null, "", `/?${query}`);
+          render(<MeasurementExplorer items={items} initialState={state} />);
+          await readyTrace();
+          expect(await screen.findByRole("heading", { name: "Shardlow" })).toBeVisible();
+        } else {
+          render(<MeasurementExplorer items={items} />);
+          await readyTrace();
+          expect(mapMock.panBy).not.toHaveBeenCalled();
+          fireEvent.click(await screen.findByRole("button", { name: /^Shardlow ·/ }));
+          expect(await screen.findByRole("heading", { name: "Shardlow" })).toHaveFocus();
+        }
         expect(mapMock.panBy.mock.calls.map(([offset]) => offset)).toEqual(moves);
         expect(
           vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/api/river/trace")),

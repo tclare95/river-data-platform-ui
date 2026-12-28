@@ -219,8 +219,8 @@ export function StationMap({
     if (initialTrace) return { center: initialTrace.point, zoom: LOCATION_ZOOM };
     return { bounds: GB_BOUNDS, fitBoundsOptions: { padding: 20, duration: 0 } };
   });
-  // A shared link's gauge counts as just chosen.
-  const revealGauge = useRef(true);
+  // A shared link's gauge counts as just chosen, unless the link also sets the map position.
+  const revealGauge = useRef(!initialView);
   const [styleReady, setStyleReady] = useState(false);
   const [renderer, setRenderer] = useState<{
     map: MapLibreMap;
