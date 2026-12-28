@@ -134,6 +134,15 @@ describe("My Rivers", () => {
     expect(row("Greta")).toHaveTextContent("6 h+0.05 m");
   });
 
+  it("says when a change ends before the reading is stale", async () => {
+    const reading = { freshness: "stale", observedAt: "2026-11-26T05:40:00Z" } as const;
+    gauges = [gauge("greta", "River Greta", 0.05, { reading })];
+    await show([follow("greta")]);
+    await screen.findByRole("heading", { name: "River Greta" });
+    expect(row("Greta")).toHaveTextContent("26 Nov, 05:40 · Recent");
+    expect(row("Greta")).toHaveTextContent("Change to 05:40");
+  });
+
   it("says when the oldest shared reading was checked, not when it was served", async () => {
     gauges[1] = gauge("middleton", "River Tees", null, {
       reading: { readAt: "2026-11-26T06:36:00.0000000Z" },

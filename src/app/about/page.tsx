@@ -54,6 +54,7 @@ export default function AboutPage() {
             checks show when we last asked for data. Times are UK local time unless marked UTC.
           </p>
           <p>
+            A reading is stale after 90 minutes, or after two reporting intervals if that is longer.
             Stale readings show the last known value. Unknown freshness means we can’t tell how
             current it is. A new measurement can have no readings yet. Unavailable means we couldn’t
             retrieve the data.

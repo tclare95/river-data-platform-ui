@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { formatNumber } from "@/lib/format";
+import { formatClock, formatNumber } from "@/lib/format";
+import { shownFreshness } from "@/lib/freshness";
 import {
   isRecentReading,
   supportsObservationSummary,
@@ -51,10 +52,17 @@ function conditionsLabel(measurement: PublicMeasurement, data: SummaryResponse |
   const value = formatNumber(latest.value, measurement.unit);
   const interval = measurement.expectedIntervalSeconds * 1000;
   const now = Date.now();
-  if (latest.freshness === "stale" || now - epochMs(latest.observedAt) > 2 * interval) {
-    return `${value} · Stale`;
+  const freshness = shownFreshness(
+    { freshness: latest.freshness, time: latest.observedAt, usable: true },
+    measurement.expectedIntervalSeconds,
+    now,
+  );
+  if (freshness === "stale") return `${value} · Stale`;
+  if (freshness === "unknown") return `${value} · Freshness unknown`;
+  // Too old for a trend, which carries no time, but not stale: say when it was read instead.
+  if (now - epochMs(latest.observedAt) > 2 * interval) {
+    return `${value} · ${formatClock(latest.observedAt)}`;
   }
-  if (latest.freshness === "unknown") return `${value} · Freshness unknown`;
   const summary = data?.summary;
   const trend =
     summary?.status === "available" && isRecentReading(latest, interval, now)

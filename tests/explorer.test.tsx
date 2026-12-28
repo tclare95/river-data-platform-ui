@@ -285,13 +285,21 @@ describe("measurement explorer", () => {
     // Shardlow and Kegworth from the RDP #129 catalogue example.
     for (const { measurement } of items) {
       if (measurement.measurementId === "ea-shardlow-level") {
-        measurement.position = { longitude: -1.335368, latitude: 52.865431, precisionMetres: 10 };
+        measurement.position = {
+          longitude: -1.335368,
+          latitude: 52.865431,
+          precisionMetres: 10,
+        } as const;
         measurement.watercourseName = "River Trent";
         measurement.locationEvidence =
           "https://environment.data.gov.uk/flood-monitoring/id/stations/4007";
       }
       if (measurement.name === "Kegworth") {
-        measurement.position = { longitude: -1.273539, latitude: 52.831898, precisionMetres: 10 };
+        measurement.position = {
+          longitude: -1.273539,
+          latitude: 52.831898,
+          precisionMetres: 10,
+        } as const;
         measurement.watercourseName = "River Soar";
       }
     }
@@ -374,6 +382,7 @@ describe("measurement explorer", () => {
     value: number,
     freshness: "fresh" | "stale" = "fresh",
     trend: "Rising" | "Falling" | "Broadly stable" = "Rising",
+    minutesOld = 0,
   ) {
     return Response.json({
       latest: {
@@ -381,7 +390,7 @@ describe("measurement explorer", () => {
         status: "available",
         value,
         freshness,
-        observedAt: new Date().toISOString(),
+        observedAt: new Date(Date.now() - minutesOld * 60_000).toISOString(),
       },
       summary: { status: "available", recent: { trend } },
     });
@@ -466,6 +475,42 @@ describe("measurement explorer", () => {
     expect(map.queryByRole("button", { name: /↑ Rising|↓ Falling/ })).not.toBeInTheDocument();
   });
 
+  it.each([
+    [29, "fresh", /↑ Rising/],
+    [60, "stale", / · \d\d:\d\d/],
+    [91, "stale", / · Stale/],
+  ] as const)("labels conditions %i minutes old", async (minutes, freshness, label) => {
+    const shardlow = items.find(
+      ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
+    )!;
+    const position = { latitude: 52.8, longitude: -1.3, precisionMetres: 10 } as const;
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async (url) =>
+          String(url).startsWith("/api/discovery/area")
+            ? inventoryResponse([])
+            : conditionsResponse(1.2, freshness, "Rising", minutes),
+        ),
+    );
+    render(
+      <MeasurementExplorer
+        items={[{ ...shardlow, measurement: { ...shardlow.measurement, position } }]}
+      />,
+    );
+    await readyTrace();
+    mapMock.zoom = 12;
+    moveArea([-1.5, 52.5, -0.4, 53]);
+    openPanel("Layers");
+    fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
+    const map = within(screen.getByRole("region", { name: "River map" }));
+    expect(await map.findByRole("button", { name: label })).toBeVisible();
+    if (freshness === "stale") {
+      expect(map.queryByRole("button", { name: /Rising/ })).not.toBeInTheDocument();
+    }
+  });
+
   it("limits nearby summary reads, distinguishes unavailable and stale, and cancels on pan", async () => {
     const level = items.find(
       ({ measurement }) => measurement.measurementId === "ea-shardlow-level",
@@ -502,7 +547,7 @@ describe("measurement explorer", () => {
     fireEvent.click(screen.getByRole("button", { name: "River conditions" }));
     await waitFor(() => expect(pending.map(({ id }) => id)).toEqual(["gauge-0", "gauge-1"]));
     await act(async () => {
-      pending[0].finish(conditionsResponse(0, "stale"));
+      pending[0].finish(conditionsResponse(0, "stale", "Rising", 91));
       pending[1].finish(new Response(null, { status: 503 }));
     });
     expect(pending.map(({ id }) => id)).toEqual(["gauge-0", "gauge-1", "gauge-2", "gauge-3"]);
@@ -2340,7 +2385,7 @@ describe("measurement explorer", () => {
     const stone = items.find(
       ({ measurement }) => measurement.parameter === "rainfall",
     )!.measurement;
-    stone.position = { longitude: -1.28, latitude: 52.81, precisionMetres: 10 };
+    stone.position = { longitude: -1.28, latitude: 52.81, precisionMetres: 10 } as const;
     const fetchRiver = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(catchmentTrace())
@@ -2930,7 +2975,10 @@ describe("measurement explorer", () => {
       };
     }
 
-    async function trace(totals: Totals, summary = true) {
+    afterEach(() => vi.useRealTimers());
+
+    async function trace(totals: Totals, summary = true, now = "2026-11-19T12:00:00Z") {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(now) });
       addPublishedPositions();
       const stone = items.find((item) => item.measurement.parameter === "rainfall")!.measurement;
       const rain = totals.map((_, index) => ({
@@ -2988,7 +3036,9 @@ describe("measurement explorer", () => {
         "Partial",
       ]);
       expect(rows[4]).toHaveTextContent("95/96 · 1 missing");
-      expect(rows[4]).toHaveTextContent("Stale · last 19 Nov, 11:00");
+      // RDP calls it stale at an hour old. The label doesn't, and still gives its time.
+      expect(rows[4]).toHaveTextContent("Last 19 Nov, 11:00");
+      expect(rows[4]).not.toHaveTextContent("Stale");
       expect(panel.getByText(/Insufficient coverage/)).toBeVisible();
       fireEvent.click(panel.getByText(/Discoverable gauges/));
       expect(panel.getByText(/Unmonitored site/)).toBeVisible();
@@ -3001,6 +3051,11 @@ describe("measurement explorer", () => {
       );
       expect(panel.getByText("12 Nov, 12:00 to 19 Nov, 12:00")).toBeVisible();
       expect(fetchView).toHaveBeenCalledTimes(3);
+    });
+
+    it("labels a gauge stale from 90 minutes", async () => {
+      const { panel } = await trace([null], true, "2026-11-19T12:30:00Z");
+      expect(panel.getByText("Stale · last 19 Nov, 11:00")).toBeVisible();
     });
 
     it("gives one gauge's total without a median", async () => {

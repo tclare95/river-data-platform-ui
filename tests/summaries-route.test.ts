@@ -72,10 +72,10 @@ describe("gauge summaries route", () => {
     const request = use();
     const freshness = async () =>
       ((await get("?ids=ea-colwick-level")).body as GaugesResponse).gauges[0].reading?.freshness;
-    // Observed 11:45, so it is fresh until 12:15.
-    vi.setSystemTime(Date.parse("2026-11-26T12:14:00Z"));
+    // Observed 11:45, so it is stale from 13:15.
+    vi.setSystemTime(Date.parse("2026-11-26T13:14:00Z"));
     expect(await freshness()).toBe("fresh");
-    vi.setSystemTime(Date.parse("2026-11-26T12:16:00Z"));
+    vi.setSystemTime(Date.parse("2026-11-26T13:15:00Z"));
     expect(await freshness()).toBe("stale");
     expect(request).toHaveBeenCalledTimes(2);
   });

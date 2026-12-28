@@ -38,7 +38,7 @@ export function isRecentReading(latest: PublicLatest | null, intervalMs: number,
 
 /**
  * Changes run back from the latest reading's own time, so a late reading still has useful ones. Past this age they say
- * too little about the river now. The reading can already be stale, so always show the time beside the change.
+ * too little about the river now. The reading can be stale by then, so always show the time beside the change.
  */
 export const MAX_CHANGE_AGE_MS = 3 * HOUR_MS;
 

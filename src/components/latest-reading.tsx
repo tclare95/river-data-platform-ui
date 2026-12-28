@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { formatNumber, formatPeriod, formatTime } from "@/lib/format";
+import { shownFreshness } from "@/lib/freshness";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 
 export function Time({ value }: { value: string }) {
@@ -22,7 +23,7 @@ export type LatestView =
     };
 
 /**
- * One reading of RDP's latest state. Availability and freshness are RDP's verdicts, used unchanged; a missing or
+ * One reading of RDP's latest state. Availability is RDP's verdict and freshness is the shown label; a missing or
  * failed latest read is unavailable, never zero.
  */
 export function describeLatest(
@@ -54,7 +55,14 @@ export function describeLatest(
       value: reportable ? formatNumber(latest.totalMm!, measurement.unit) : null,
       when,
       lead: "Total ",
-      freshness: latest.freshness,
+      freshness: shownFreshness(
+        {
+          freshness: latest.freshness,
+          time: periodEnd ?? latest.label,
+          usable: reportable,
+        },
+        measurement.expectedIntervalSeconds,
+      ),
       quality: latest.quality,
     };
   }
@@ -69,7 +77,10 @@ export function describeLatest(
       </>
     ),
     lead: "Observed ",
-    freshness: latest.freshness,
+    freshness: shownFreshness(
+      { freshness: latest.freshness, time: latest.observedAt, usable: true },
+      measurement.expectedIntervalSeconds,
+    ),
     quality: latest.quality,
   };
 }

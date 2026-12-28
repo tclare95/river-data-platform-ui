@@ -41,7 +41,7 @@ Recharts draws the history chart. MapLibre GL JS loads in the browser for the Ex
 
 `src/lib/rdp/` is the only code that talks to RDP. `server.ts` (`import "server-only"`) exposes one process-wide `RdpClient` with `listMeasurements`, `getLatest`, `getHealth` and `getHistory`.
 
-- **Contract** (`contract.ts`): typed parsers for the four observation routes. Each parser validates the fields the UI uses and copies only those, so unknown upstream fields never pass through. Instantaneous readings and rainfall period totals are separate `kind`s: a period total has `totalMm`, a label and its convention, never `value`/`observedAt`. Availability, freshness and coverage are RDP's verdicts, passed through unchanged; `unknown` coverage alongside rows is normal.
+- **Contract** (`contract.ts`): typed parsers for the four observation routes. Each parser validates the fields the UI uses and copies only those, so unknown upstream fields never pass through. Instantaneous readings and rainfall period totals are separate `kind`s: a period total has `totalMm`, a label and its convention, never `value`/`observedAt`. Availability, freshness and coverage are RDP's verdicts, passed through unchanged (only the freshness label differs, see below); `unknown` coverage alongside rows is normal.
 - **Validation** (`client.ts`): IDs must be in RDP's published catalogue before any per-measurement request; latest batches are 1–20 unique IDs; history windows need explicit offsets, are normalised to UTC, and are at most 366 days and 5,000 rows; `knownAt` is accepted only for period totals.
 - **Caching**: in-process TTLs (catalogue 5 min in its own slot, latest/health/first history pages 60 s) with in-flight de-duplication. Failures are never cached, and an expired entry is never served when a refresh fails: the page shows _unavailable_ instead of an old reading. Signed fetches use `cache: "no-store"`.
 - **Transport** (`live.ts`, `transport.ts`): Vercel OIDC token → STS `AssumeRoleWithWebIdentity` (900 s, cached until 60 s before expiry, one shared exchange on its own 6 s budget) → SigV4 over exact GETs. One deadline per call (8 s, history 20 s), at most one retry on 503/504/network errors with jitter and `Retry-After` capped at 2 s (never on 429), and a 4 MiB body cap.
@@ -175,12 +175,21 @@ For detail and shared comparison, the existing loader fetches 7 days before the 
 
 Hourly and daily buckets are UTC calendar buckets. A clipped day uses the expected count for a full day and shows partial coverage. Rolling and cumulative values sample at whole UTC hours, with the first rolling sample at the visible start and the first cumulative sample one hour later. Partial results report the depth actually used and the eligible/expected count. Unavailable results leave gaps. The accessible tables show the UTC bounds and coverage for every derived point. See [RDP's rainfall read contract and evidence](https://github.com/tclare95/river-data-platform/blob/main/docs/RAINFALL.md#read-contract).
 
+### Freshness labels
+
+RDP calls a reading stale after two intervals, which is 30 minutes for most gauges. Healthy gauges often reach us later
+than that. `shownFreshness` in `src/lib/freshness.ts` therefore works out the label from the reading's own time (period
+end for totals): stale from two intervals or 90 minutes, whichever is longer. The measurement page, map, station panel,
+My Rivers and upstream rainfall all use it. It never makes an unknown, unusable or future-dated reading fresh. It is for
+labels only. Trends keep their own age limits, and RDP still leaves gauges it calls stale out of the modelled area
+rainfall, so a gauge there can lack the stale label and still be left out. Its row then gives its last reading time.
+
 ### Recent level and flow summaries
 
 The latest published observation anchors the summary. Changes run back
 from its own time and are shown until it is three hours old, stale or not, always with the time they end. After that
-only the last reading and its time are shown. Freshness itself is unchanged. The map's short trend labels carry no time, so
-they still need a fresh reading. The detail page reuses its latest reading. Map and catchment disclosures load
+only the last reading and its time are shown. The map's short trend labels carry no time, so they still need a reading
+that RDP calls fresh and that is within two intervals. An older reading that isn't stale shows its time instead. The detail page reuses its latest reading. Map and catchment disclosures load
 on demand via `/api/measurements/{id}/summary`, under the measurement API rate-limit path.
 All three surfaces use the same cached RDP history adapter for one page of up to 1,500 readings spanning
 just over 24 hours. The chart’s whole-hour window can exclude the latest observations. A continued page
@@ -262,7 +271,7 @@ When signed in, the same panel also shows the account's views, stored by the [RD
 - **Request**: the page shows names and links first, then makes one `GET /api/measurements/summaries`, with up to 100 `ids` or 50 `stations`. It is a private, uncached response and falls under the existing `/api/measurements/` firewall rule. Returning to the page after five minutes reads again.
 - **Withdrawn gauges**: one unpublished ID makes RDP refuse a whole batch, so IDs are filtered against the published catalogue first and the rest are listed as no longer published. If a gauge is withdrawn in between, the batch is read once more without it.
 - **Shared readings** (`src/lib/gauge-readings.ts`): each gauge has one entry for all visitors, for five minutes from RDP's answer. The order is this instance's memory, Vercel Runtime Cache, then RDP in batches of 20, two at a time within the adapter's limits. Failures aren't kept. A slow, failed or paused Runtime Cache counts as a miss. Reads from RDP are bounded by the catalogue and not by the number of visitors.
-- **Honesty**: freshness is worked out again from the observation time whenever a reading is served, and each minute in an open page, using the server's clock. Changes follow the gauge page's rule, so they end at the reading's own time, say so when it is stale, and are hidden once it is three hours old. A null change is unavailable, and sparklines break at null hours.
+- **Honesty**: freshness is worked out again from the observation time whenever a reading is served, and each minute in an open page, using the server's clock. Changes follow the gauge page's rule, so they end at the reading's own time, say so once it is two intervals old, and are hidden once it is three hours old. A null change is unavailable, and sparklines break at null hours.
 - **Older RDP release**: a 400 for `summary=true` falls back to plain `latest` for five minutes. Rows then show no change or sparkline.
 - **Upstream rainfall** is a link to the station's trace, because a trace is one slow request per gauge.
 

@@ -3,7 +3,9 @@ import Link from "next/link";
 import { EmptyState, ErrorState, LoadingState } from "./states";
 import { knownGaps } from "./history/history-controls";
 import { formatTime } from "@/lib/format";
+import { shownFreshness } from "@/lib/freshness";
 import { measurementPath } from "@/lib/labels";
+import { epochMs } from "@/lib/rdp/contract";
 import type { PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
 
@@ -70,6 +72,17 @@ function RiverHistory({ level, end }: { level: PublicMeasurement; end: string })
 
 type Result = Extract<PublicUpstreamMeasurements, { status: "available" }>;
 type Rainfall = NonNullable<Result["rainfall"]>;
+const PERIOD_SECONDS = 900;
+/** For the label only. RDP leaves gauges it calls stale out of the modelled area rainfall. */
+function gaugeFreshness({ freshness, latestLabel, windows }: Rainfall["gauges"][number]) {
+  const starts = windows.every(({ convention }) => convention === "period_start");
+  const time =
+    latestLabel && starts
+      ? new Date(epochMs(latestLabel) + PERIOD_SECONDS * 1000).toISOString()
+      : latestLabel;
+  const usable = windows.some(({ eligible }) => eligible > 0);
+  return shownFreshness({ freshness, time, usable }, PERIOD_SECONDS);
+}
 type SummaryWindow = NonNullable<Rainfall["gaugeSummary"]>["windows"][number];
 
 const reason = {
@@ -230,7 +243,9 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
             </tr>
           </thead>
           <tbody>
-            {gauges.map(({ measurementId, freshness, latestLabel, window }) => {
+            {gauges.map((gauge) => {
+              const { measurementId, latestLabel, window } = gauge;
+              const freshness = gaugeFreshness(gauge);
               const weight = area?.weights.find((w) => w.key === measurementId);
               return (
                 <tr key={measurementId} className="border-t border-line align-top">
@@ -238,10 +253,10 @@ export function CatchmentRain({ result, level }: { result: Result; level?: Publi
                     <Link className="link" href={measurementPath(measurementId)} prefetch={false}>
                       {name(measurementId)}
                     </Link>
-                    {freshness !== "fresh" ? (
+                    {freshness !== "fresh" || gauge.freshness !== "fresh" ? (
                       <p className="text-ink-muted">
                         {latestLabel
-                          ? `Stale · last ${formatTime(latestLabel)}`
+                          ? `${freshness === "stale" ? "Stale · last" : "Last"} ${formatTime(latestLabel)}`
                           : "No recent readings"}
                       </p>
                     ) : null}

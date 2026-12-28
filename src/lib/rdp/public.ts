@@ -79,7 +79,8 @@ export function toPublicMeasurement(measure: Measurement): PublicMeasurement {
   };
 }
 
-/** Latest projection: availability and freshness stay separate; RDP's verdicts are passed through, never derived. */
+/** Latest projection: availability and freshness stay separate; RDP's verdicts are passed through, never derived.
+ * `shownFreshness` works out the label. */
 export function toPublicLatest(latest: Latest) {
   if (latest.kind === "period_total") {
     return {

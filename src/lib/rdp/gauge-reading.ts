@@ -1,3 +1,4 @@
+import { shownFreshness } from "@/lib/freshness";
 import {
   array,
   availability,
@@ -150,16 +151,16 @@ export function readingFromLatest(latest: Latest, readAt: string): GaugeReading 
   };
 }
 
-/** RDP's freshness rule, applied again because a shared reading ages after RDP answered. It never improves. */
+/** The freshness to show now: a shared reading ages after RDP answered. */
 export function freshnessAt(
   reading: GaugeReading,
   intervalSeconds: number,
   now: number,
 ): Freshness {
-  const time = reading.kind === "instantaneous" ? reading.observedAt : reading.endsAt;
-  return reading.freshness === "fresh" &&
-    time !== null &&
-    now - epochMs(time) > 2 * intervalSeconds * 1000
-    ? "stale"
-    : reading.freshness;
+  const [time, value] =
+    reading.kind === "instantaneous"
+      ? [reading.observedAt, reading.value]
+      : [reading.endsAt, reading.totalMm];
+  const usable = reading.status === "available" && value !== null;
+  return shownFreshness({ freshness: reading.freshness, time, usable }, intervalSeconds, now);
 }
