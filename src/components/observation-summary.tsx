@@ -1,16 +1,24 @@
 import { Time } from "@/components/latest-reading";
+import { useServerNow } from "@/components/server-clock";
 import { EmptyState, ErrorState } from "@/components/states";
 import { formatClock, formatNumber, formatTime } from "@/lib/format";
-import type { ObservationSummary } from "@/lib/history/observation-summary";
+import { MAX_CHANGE_AGE_MS, type ObservationSummary } from "@/lib/history/observation-summary";
+import { epochMs } from "@/lib/rdp/contract";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
 export function ObservationSummaryStats({
   measurement,
-  summary,
+  summary: loaded,
 }: {
   measurement: PublicMeasurement;
   summary: ObservationSummary;
 }) {
+  const now = useServerNow();
+  // Loaded while the reading was recent enough. An open page outlives that.
+  const summary: ObservationSummary =
+    loaded.status === "available" && now !== null && now - epochMs(loaded.to) > MAX_CHANGE_AGE_MS
+      ? { status: "not_recent", observedAt: loaded.to }
+      : loaded;
   if (summary.status === "history_unavailable") {
     return <ErrorState title="Recent changes unavailable" className="px-3 py-2 sm:px-3" />;
   }
