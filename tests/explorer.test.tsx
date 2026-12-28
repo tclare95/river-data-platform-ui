@@ -1264,6 +1264,102 @@ describe("measurement explorer", () => {
     });
   });
 
+  describe("when the map code fails to load", () => {
+    const find = () => screen.getByRole("combobox");
+    beforeEach(() => {
+      addPublishedPositions();
+      mapMock.fail = true;
+    });
+
+    it("keeps what was typed, with focus, then opens a gauge and gets the map back on retry", async () => {
+      const user = userEvent.setup();
+      render(<MeasurementExplorer items={items} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find gauge" }));
+      fireEvent.change(find(), { target: { value: "shardlow" } });
+      expect(await screen.findByRole("alert")).toHaveTextContent("River map unavailable");
+      expect(find()).toHaveValue("shardlow");
+      expect(find()).toHaveFocus();
+
+      await user.click(screen.getByRole("option", { name: /Shardlow/ }));
+      const title = screen.getByRole("heading", { name: "Shardlow" });
+      expect(title).toBeVisible();
+      expect(title).toHaveFocus();
+
+      mapMock.fail = false;
+      await user.click(screen.getByRole("button", { name: "Retry map" }));
+      await readyTrace();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Shardlow" })).toBeVisible();
+      expect(mapMock.jumpTo).toHaveBeenCalledExactlyOnceWith({
+        center: [-1.335368, 52.865431],
+        zoom: 12,
+      });
+    });
+
+    it("keeps the panel of a gauge chosen earlier, and its focus", async () => {
+      render(<MeasurementExplorer items={items} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find gauge" }));
+      fireEvent.change(find(), { target: { value: "shardlow" } });
+      fireEvent.click(screen.getByRole("option", { name: /Shardlow/ }));
+      await screen.findByText("River map unavailable");
+      expect(screen.getByRole("heading", { name: "Shardlow" })).toHaveFocus();
+      // Closing it leaves the station list, with focus.
+      fireEvent.click(screen.getByRole("button", { name: "Close station details" }));
+      expect(document.activeElement).toContainElement(
+        screen.getByRole("region", { name: "Stations" }),
+      );
+      expect(document.body).not.toHaveFocus();
+    });
+  });
+
+  describe("with a shared trace link and a slow map", () => {
+    const traces = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([url]) => String(url))
+        .filter((url) => url.includes("/api/river/trace"));
+    beforeEach(() => {
+      addPublishedPositions();
+      window.history.replaceState(null, "", "/?traceLon=-1.25&traceLat=52.5&direction=upstream");
+      vi.mocked(fetch).mockImplementation(async (url, init) =>
+        String(url).includes("/api/river/trace")
+          ? new Promise<Response>((_, reject) =>
+              init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+            )
+          : historyResponse(url),
+      );
+    });
+    function chooseShardlow() {
+      fireEvent.click(screen.getByRole("button", { name: "Find gauge" }));
+      fireEvent.change(screen.getByRole("combobox", { name: /reference/ }), {
+        target: { value: "shardlow" },
+      });
+      fireEvent.click(screen.getByRole("option", { name: /Shardlow/ }));
+    }
+
+    it("drops the link's trace once another gauge is chosen", async () => {
+      render(<MeasurementExplorer items={items} />);
+      chooseShardlow();
+      expect(mapMock.create).not.toHaveBeenCalled();
+      const before = traces().length;
+      await readyTrace();
+      await act(async () => undefined);
+      expect(traces()).toHaveLength(before);
+      expect(screen.queryByRole("button", { name: "Cancel trace" })).not.toBeInTheDocument();
+      expect(window.location.search).not.toContain("traceLon");
+    });
+
+    it("keeps a trace asked for before the map arrives", async () => {
+      render(<MeasurementExplorer items={items} />);
+      chooseShardlow();
+      fireEvent.click(screen.getByRole("button", { name: "Trace upstream" }));
+      expect(mapMock.create).not.toHaveBeenCalled();
+      await waitFor(() => expect(mapMock.create).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(traces().at(-1)).toContain("52.865");
+    });
+  });
+
   it("opens the search when Find gauge was tapped before the page was ready", async () => {
     const page = document.createElement("div");
     document.body.append(page);
@@ -1275,6 +1371,49 @@ describe("measurement explorer", () => {
     render(<MeasurementExplorer items={items} />, { container: page, hydrate: true });
     expect(await screen.findByRole("combobox")).toHaveFocus();
     matches.mockRestore();
+  });
+
+  it("leaves the map where the person moves it while the catchment loads", async () => {
+    addPublishedPositions();
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("maplibregl-map")) return new DOMRect(0, 0, 390, 560);
+      if (this.id.endsWith("-catchment-panel")) return new DOMRect(8, 300, 374, 220);
+      return new DOMRect();
+    });
+    const height = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500);
+    let finish: (response: Response) => void;
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes("/api/river/trace")
+        ? catchmentTrace()
+        : String(url).includes("/api/river/upstream-measurements")
+          ? new Promise<Response>((resolve) => (finish = resolve))
+          : historyResponse(url),
+    );
+    mapMock.project.mockReturnValue({ x: 195, y: 290 });
+    try {
+      render(<MeasurementExplorer items={items} />);
+      await readyTrace();
+      fireEvent.click(await screen.findByRole("button", { name: /^Shardlow ·/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Trace upstream" }));
+      await screen.findByText("Finding upstream rainfall…");
+      expect(mapMock.panBy).toHaveBeenCalled();
+      const moves = mapMock.panBy.mock.calls.length;
+      act(() => {
+        mapMock.events.dispatchEvent(
+          Object.assign(new Event("movestart"), { originalEvent: new Event("mousemove") }),
+        );
+        mapMock.events.dispatchEvent(new Event("moveend"));
+      });
+      await act(async () => finish(catchmentResults()));
+      await screen.findByText(/in the modelled|No published measurements found/);
+      expect(mapMock.panBy).toHaveBeenCalledTimes(moves);
+    } finally {
+      rect.mockRestore();
+      height.mockRestore();
+      mapMock.project.mockImplementation(([lng, lat]) => ({ x: lng * 1000, y: lat * 1000 }));
+    }
   });
 
   it("moves the map when the Catchment panel covers the traced gauge", async () => {

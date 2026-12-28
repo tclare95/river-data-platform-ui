@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@/components/button";
-import { ForAccount, MeasurementAction } from "@/components/community";
+import { ForAccount, MeasurementAction, useAccountPending } from "@/components/community";
 import { useAccountViews } from "@/components/use-account-views";
 import { changeAccountViews, sameViewName, type ViewChange } from "@/lib/account-views";
 import {
@@ -66,7 +66,8 @@ export function FavouriteButton({
   useEffect(() => {
     if (message) status.current?.scrollIntoView?.({ block: "nearest" });
   }, [message]);
-  if (saved.status !== "ready") return null;
+  // The button's name depends on being signed in, so wait instead of changing it.
+  if (useAccountPending() || saved.status !== "ready") return null;
   const favourite = saved.favourites.some((item) =>
     queries.some((query) => sameFavourite(item.query, query)),
   );
