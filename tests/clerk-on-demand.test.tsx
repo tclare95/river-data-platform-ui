@@ -6,20 +6,16 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  evaluated: vi.fn(),
   auth: vi.fn(),
   openSignIn: vi.fn(),
   status: "ready",
 }));
-vi.mock("@clerk/nextjs", () => {
-  mocks.evaluated();
-  return {
-    useAuth: mocks.auth,
-    useClerk: () => ({ openSignIn: mocks.openSignIn, status: mocks.status }),
-    UserButton: () => <button>Account menu</button>,
-    ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
-  };
-});
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: mocks.auth,
+  useClerk: () => ({ openSignIn: mocks.openSignIn, status: mocks.status }),
+  UserButton: () => <button>Account menu</button>,
+  ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ refresh: vi.fn() }),
@@ -64,7 +60,7 @@ it.each(["", "__client_uat=0", "__client_uat_abc=0"])(
     expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign in to follow" })).toBeVisible();
     await act(async () => void window.dispatchEvent(new Event("focus")));
-    expect(mocks.evaluated).not.toHaveBeenCalled();
+    expect(mocks.auth).not.toHaveBeenCalled();
   },
 );
 
@@ -103,7 +99,7 @@ it("notices a sign-in from another tab", async () => {
 it("loads Clerk on the way back from an unfinished sign-in", async () => {
   window.history.replaceState(null, "", "/?__clerk_modal_state=e30");
   await open();
-  await waitFor(() => expect(mocks.evaluated).toHaveBeenCalled());
+  await waitFor(() => expect(mocks.auth).toHaveBeenCalled());
 });
 
 it("says when sign-in can't load", async () => {
