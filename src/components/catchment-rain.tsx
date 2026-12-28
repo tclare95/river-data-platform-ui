@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useServerNow } from "./server-clock";
 import { EmptyState, ErrorState, LoadingState } from "./states";
+import { HistoryChart } from "./history/lazy-charts";
 import { knownGaps } from "./history/history-controls";
 import { formatTime } from "@/lib/format";
 import { shownFreshness } from "@/lib/freshness";
@@ -10,9 +11,6 @@ import { epochMs } from "@/lib/rdp/contract";
 import type { PublicLatest, PublicMeasurement, toPublicHistory } from "@/lib/rdp/public";
 import type { PublicUpstreamMeasurements } from "@/lib/rdp/upstream-measurements";
 
-const Chart = lazy(async () => ({
-  default: (await import("./history/history-chart")).HistoryChart,
-}));
 type History = Extract<ReturnType<typeof toPublicHistory>, { kind: "instantaneous" }>;
 function RiverHistory({ level, end }: { level: PublicMeasurement; end: string }) {
   const [history, setHistory] = useState<History | null>();
@@ -55,17 +53,15 @@ function RiverHistory({ level, end }: { level: PublicMeasurement; end: string })
       ) : !history.observations.length ? (
         <EmptyState title="No level readings in this period" />
       ) : (
-        <Suspense fallback={loading}>
-          <Chart
-            readings={history.observations}
-            from={history.from}
-            to={history.to}
-            knownGaps={knownGaps(history.coverage)}
-            expectedIntervalSeconds={level.expectedIntervalSeconds}
-            parameterLabel="River level"
-            unit={level.unit}
-          />
-        </Suspense>
+        <HistoryChart
+          readings={history.observations}
+          from={history.from}
+          to={history.to}
+          knownGaps={knownGaps(history.coverage)}
+          expectedIntervalSeconds={level.expectedIntervalSeconds}
+          parameterLabel="River level"
+          unit={level.unit}
+        />
       )}
     </div>
   );

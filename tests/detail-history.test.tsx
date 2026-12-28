@@ -17,6 +17,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/rdp/server", () => ({ getRdpClient: () => getClient() }));
 const { default: MeasurementPage } = await import("@/app/measurements/[id]/page");
 
+// Loaded apart from the page. The first load can outlast a query.
+await import("@/components/history/history-chart");
+
 const NOW = Date.parse("2026-11-19T12:07:00Z");
 type Body = { data: Array<Record<string, unknown>>; meta: Record<string, unknown> };
 

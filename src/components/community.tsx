@@ -180,6 +180,12 @@ const labels = {
   reject: "Reject",
 };
 
+/** Whether this person is probably signed in, but Clerk hasn't yet said. */
+export function useAccountPending() {
+  const session = useContext(Session);
+  return session !== null && !session.isLoaded && session.signInState !== "failed";
+}
+
 /** Renders `children` for the signed-in account, and `fallback` when signed out or without accounts. */
 export function ForAccount(props: {
   children: (userId: string) => ReactNode;

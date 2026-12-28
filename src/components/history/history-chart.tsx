@@ -22,6 +22,7 @@ import {
   type DotItemDotProps,
   type TooltipContentProps,
 } from "recharts";
+import { ChartFrame } from "@/components/history/chart-frame";
 import { formatNumber } from "@/lib/format";
 import { buildSeries, type Series, type SeriesPoint } from "@/lib/history/series";
 import { epochMs } from "@/lib/rdp/contract";
@@ -219,7 +220,7 @@ export function HistoryChart(props: HistoryChartProps): JSX.Element {
         {parameterLabel} ({unit})
       </figcaption>
       {/* Fixed height reserved before Recharts measures on the client, so hydration causes no layout shift. */}
-      <div role="img" aria-label={summarise(props, series)} className="h-64 w-full sm:h-80">
+      <ChartFrame label={summarise(props, series)}>
         <ResponsiveContainer width="100%" height="100%">
           {/* The keyboard accessibility layer is off: inside role="img" its focusable surface would be a hidden
               tab stop, and every reading is available in the table below instead. */}
@@ -283,7 +284,7 @@ export function HistoryChart(props: HistoryChartProps): JSX.Element {
             />
           </LineChart>
         </ResponsiveContainer>
-      </div>
+      </ChartFrame>
     </figure>
   );
 }
