@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { InlineComparison } from "@/components/compare/inline-comparison";
 import { MeasurementList } from "@/components/measurement-list";
+import { AccountChange } from "@/components/community";
 import { FavouriteButton, SavedPanel } from "@/components/saved-explorer";
 import { StationMap, type WorkspacePanel } from "@/components/station-map";
 import { EmptyState, ErrorState } from "@/components/states";
@@ -319,6 +320,12 @@ export function MeasurementExplorer({
           openedNotice.limited ? "mb-1 flex shrink-0 items-center gap-2 text-sm" : "sr-only"
         }
       >
+        {/* The notice can hold the name of one account's view. */}
+        <AccountChange
+          onChange={() =>
+            setOpenedNotice((notice) => (notice.limited ? notice : { text: "", limited: false }))
+          }
+        />
         <p role="status">{openedNotice.text}</p>
         {openedNotice.limited ? (
           <button
@@ -346,6 +353,7 @@ export function MeasurementExplorer({
         focusOnMount={mapRestore.focus}
         saved={
           <SavedPanel
+            open={panel === "saved"}
             viewNote={(query) => {
               const { compared, station } = missingFromCatalogue(query);
               const missing = compared + Number(station);
@@ -359,6 +367,17 @@ export function MeasurementExplorer({
               const { station } = readMapContext(new URLSearchParams(query));
               if (!station || locations.has(station)) return undefined;
               return catalogueUnavailable ? "Measurements unavailable" : "No longer on the map";
+            }}
+            followable={(query) => {
+              if (catalogueUnavailable) return undefined;
+              const { station } = readMapContext(new URLSearchParams(query));
+              // RDP accepts follows for Environment Agency measurements only.
+              return items.flatMap(
+                ({ measurement: { stationId, measurementId, parameter, source } }) =>
+                  stationId === station && source.label === "Environment Agency"
+                    ? [{ measurementId, label: parameterLabel(parameter) }]
+                    : [],
+              );
             }}
             onOpenView={openView}
             onOpenFavourite={openFavourite}

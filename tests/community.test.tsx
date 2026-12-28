@@ -280,7 +280,7 @@ describe("account deletion", () => {
     // The label returns once the attempt has finished.
     const remove = await screen.findByRole("button", { name: "Delete permanently" });
     expect(remove).toHaveAccessibleDescription(
-      "This permanently deletes your account and follows. Your requests stay, with no link to you. Backups are erased within 35 days.",
+      "This permanently deletes your account, follows and saved views. Your requests stay, with no link to you. Backups are erased within 35 days.",
     );
     await screen.findByRole("alert");
     expect(remove).toHaveFocus();
