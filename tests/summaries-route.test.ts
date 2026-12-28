@@ -69,13 +69,19 @@ describe("gauge summaries route", () => {
   });
 
   it("works out freshness again when it serves a shared reading", async () => {
-    const request = use();
+    const late = createFixtureTransport(() => Date.now() - 60 * 60_000);
+    const request = use(async (read) => {
+      const answer = (await late(read)) as object;
+      return "meta" in answer
+        ? { ...answer, meta: { ...(answer.meta as object), retrievedAt: new Date().toISOString() } }
+        : answer;
+    });
     const freshness = async () =>
       ((await get("?ids=ea-colwick-level")).body as GaugesResponse).gauges[0].reading?.freshness;
-    // Observed 11:45, so it is stale from 13:15.
-    vi.setSystemTime(Date.parse("2026-11-26T13:14:00Z"));
+    // Observed 10:45, so it is stale from 12:15.
+    vi.setSystemTime(Date.parse("2026-11-26T12:14:00Z"));
     expect(await freshness()).toBe("fresh");
-    vi.setSystemTime(Date.parse("2026-11-26T13:15:00Z"));
+    vi.setSystemTime(Date.parse("2026-11-26T12:15:00Z"));
     expect(await freshness()).toBe("stale");
     expect(request).toHaveBeenCalledTimes(2);
   });

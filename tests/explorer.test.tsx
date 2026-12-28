@@ -1820,6 +1820,7 @@ describe("measurement explorer", () => {
   });
 
   it("opens a desktop station panel at the map and ignores the previous station's pending summary", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-11-19T12:07:00Z") });
     addPublishedPositions();
     vi.stubGlobal("innerWidth", 1280);
     const user = userEvent.setup();
@@ -2974,8 +2975,6 @@ describe("measurement explorer", () => {
           : undefined,
       };
     }
-
-    afterEach(() => vi.useRealTimers());
 
     async function trace(totals: Totals, summary = true, now = "2026-11-19T12:00:00Z") {
       vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(now) });
