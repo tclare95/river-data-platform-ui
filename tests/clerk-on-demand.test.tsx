@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { useEffect } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -42,6 +42,11 @@ async function open() {
     </Accounts>,
   );
 }
+// The first load can outlast a test, so load everything once first. Each test then gets fresh copies quickly.
+beforeAll(async () => {
+  await import("@/components/saved-explorer");
+  await (await import("@/components/community")).loadClerk();
+}, 60_000);
 beforeEach(() => {
   vi.resetModules();
   mocks.status = "ready";
@@ -65,7 +70,7 @@ it("doesn't offer My Rivers to a signed-in person while Clerk loads", async () =
     </Accounts>,
   );
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  await waitFor(() => expect(mocks.auth).toHaveBeenCalled(), { timeout: 8000 });
+  await waitFor(() => expect(mocks.auth).toHaveBeenCalled());
   await act(async () => {});
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });

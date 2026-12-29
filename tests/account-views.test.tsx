@@ -75,7 +75,7 @@ function signIn(userId: string | null) {
   mocks.useAuth.mockReturnValue({ userId, isLoaded: true });
 }
 // A signed-in browser, with Clerk already loaded.
-beforeAll(loadClerk);
+beforeAll(loadClerk, 60_000);
 beforeEach(() => {
   document.cookie = "__client_uat=1";
 });

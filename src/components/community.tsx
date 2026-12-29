@@ -15,6 +15,8 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
+import { reloadPage } from "@/lib/page-load";
 import type { CommunityAction } from "@/lib/community";
 import {
   changeFollow,
@@ -32,6 +34,8 @@ import { NavLink } from "./nav-link";
 
 export type Auth = { isLoaded: boolean; userId: string | null };
 type Session = Auth & {
+  /** Why private content must go: the account was deleted, or Clerk is changing the session, or the page was left. */
+  ended?: "deleted" | "changing";
   signIn: () => void;
   signInState: "idle" | "opening" | "failed";
 };
@@ -52,6 +56,8 @@ export const loadClerk = async () => (clerk = await import("./clerk-session"));
 const needsClerk = () =>
   /(?:^|;\s*)__client_uat[^=;]*=[1-9]/.test(document.cookie) ||
   window.location.href.includes("__clerk_");
+const sessionCookies = () =>
+  (document.cookie.match(/__client_uat[^=;]*=[^;]*/g) ?? []).toSorted().join();
 /** Another tab can sign in while this one is in the background. */
 function subscribeToReturn(onChange: () => void) {
   window.addEventListener("focus", onChange);
@@ -76,6 +82,8 @@ function Sessions({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const [userButton, setUserButton] = useState<HTMLElement | null>(null);
   const [deletion, setDeletion] = useState<HTMLElement | null>(null);
+  const [deleted, setDeleted] = useState(false);
+  const [left, setLeft] = useState(false);
   // Once loaded, Clerk stays until the document goes, including after signing out.
   if (needed && !wanted) setWanted(true);
 
@@ -95,17 +103,40 @@ function Sessions({ children }: { children: ReactNode }) {
     setWanted(true);
     setRequests((count) => count + 1);
   }, []);
+  // The browser can keep a page it leaves and show it again on Back. Keep it without private content, and only bring
+  // that back if nobody has signed in or out since.
+  useEffect(() => {
+    let cookies = "";
+    const onHide = () => {
+      cookies = sessionCookies();
+      flushSync(() => setLeft(true));
+    };
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (sessionCookies() === cookies) setLeft(false);
+      else reloadPage();
+    };
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, []);
+  const onDeleted = useCallback(() => setDeleted(true), []);
   const onFail = useCallback(() => setFailed(true), []);
-  const isLoaded = reported ? reported.isLoaded : needed === false;
-  const userId = reported?.userId ?? null;
+  // Clerk answers once and then only stops when it is changing the session.
+  const ended = deleted ? "deleted" : left || reported?.isLoaded === false ? "changing" : undefined;
+  const isLoaded = !ended && (reported ? reported.isLoaded : needed === false);
+  const userId = ended ? null : (reported?.userId ?? null);
   // Before paint, so one account's follows never show for the next.
   useLayoutEffect(() => {
-    if (isLoaded) keepFollows(userId);
-  }, [isLoaded, userId]);
+    if (isLoaded || deleted) keepFollows(userId);
+  }, [isLoaded, deleted, userId]);
   const signInState = failed ? "failed" : requests > 0 && !reported ? "opening" : "idle";
   const session = useMemo(
-    () => ({ isLoaded, userId, signIn, signInState }) as const,
-    [isLoaded, userId, signIn, signInState],
+    () => ({ isLoaded, userId, ended, signIn, signInState }) as const,
+    [isLoaded, userId, ended, signIn, signInState],
   );
   const slots = useMemo(() => ({ userButton: setUserButton, deletion: setDeletion }), []);
   return (
@@ -116,6 +147,7 @@ function Sessions({ children }: { children: ReactNode }) {
           signInRequests={requests}
           onAuth={setReported}
           onFail={onFail}
+          onDeleted={onDeleted}
           userButton={userButton}
           deletion={deletion}
         />
@@ -170,7 +202,7 @@ function SessionNav() {
   );
 }
 
-/** Hides one account's data when another tab signs out or switches account. Clerk refreshes only the tab that did it. */
+/** Hides one account's data once its session ends or changes, for any reason. Clerk refreshes only the tab that did it. */
 export function AccountSession({
   userId,
   following,
@@ -182,6 +214,7 @@ export function AccountSession({
   children: ReactNode;
 }) {
   const { userId: current, isLoaded } = useSession();
+  const ended = useContext(Session)?.ended;
   const router = useRouter();
   const changed = isLoaded && current !== userId;
   const refused = useSyncExternalStore(subscribeFollows, getRefused, () => null);
@@ -192,9 +225,11 @@ export function AccountSession({
   useEffect(() => {
     if (mine) giveFollows(userId, following);
   }, [mine, userId, following]);
-  return changed ? (
+  return changed || ended ? (
     <p role="status" className="mt-6">
-      Your account changed. Refresh the page.
+      {ended === "deleted"
+        ? "Your account was deleted."
+        : "Your account changed. Refresh the page."}
     </p>
   ) : (
     children

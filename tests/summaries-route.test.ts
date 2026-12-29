@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GaugesResponse } from "@/lib/my-rivers";
 import { createRdpClient, type RdpClient } from "@/lib/rdp/client";
 import { RdpError } from "@/lib/rdp/errors";
@@ -25,6 +25,9 @@ function use(transport: RdpTransport = fixture) {
   client = createRdpClient({ mode: "fixture", transport: request, log: () => undefined });
   return request;
 }
+
+// The first load can outlast a test. Later ones are quick.
+beforeAll(async () => void (await import("@/app/api/measurements/summaries/route")), 60_000);
 
 describe("gauge summaries route", () => {
   beforeEach(() => {

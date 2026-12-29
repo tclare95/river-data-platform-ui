@@ -32,7 +32,7 @@ function signIn(userId: string | null, isLoaded = true) {
   current = userId ?? "";
   mocks.useAuth.mockReturnValue({ userId, isLoaded });
 }
-beforeAll(loadClerk);
+beforeAll(loadClerk, 60_000);
 beforeEach(() => {
   document.cookie = "__client_uat=1";
   accounts = { user_one: ["ea-one"], user_two: [] };
