@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { Button } from "@/components/button";
 import { ComparisonPeriodNav } from "@/components/compare/comparison-period-nav";
+import { lazyPart } from "@/components/lazy-part";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { compareParams, type ComparisonHistory, type ComparisonPresentation } from "@/lib/compare";
 import {
@@ -12,9 +13,13 @@ import {
   type HistoryWindow,
 } from "@/lib/history/range";
 
-const ComparisonBody = lazy(async () => ({
-  default: (await import("./comparison-body")).ComparisonBody,
-}));
+const ComparisonBody = lazyPart(
+  () =>
+    lazy(async () => ({
+      default: (await import("./comparison-body")).ComparisonBody,
+    })),
+  "Comparison didn’t load",
+);
 
 type Result = ComparisonHistory | "unavailable" | "too_large";
 type LoadedWindow = { query: string; now: number; window: HistoryWindow };

@@ -52,6 +52,22 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("doesn't offer My Rivers to a signed-in person while Clerk loads", async () => {
+  document.cookie = "__client_uat=1700000000";
+  mocks.auth.mockReturnValue({ isLoaded: true, userId: "user_1" });
+  const { Accounts } = await import("@/components/community");
+  const { FavouriteButton } = await import("@/components/saved-explorer");
+  render(
+    <Accounts enabled>
+      <FavouriteButton name="One" queries={["station=one"]} />
+    </Accounts>,
+  );
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("button", { name: "Add favourite" }, { timeout: 8000 }),
+  ).toBeVisible();
+});
+
 it.each(["", "__client_uat=0", "__client_uat_abc=0"])(
   "never loads Clerk for signed-out browsing (%j)",
   async (cookie) => {

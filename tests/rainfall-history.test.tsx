@@ -14,6 +14,9 @@ vi.mock("recharts", async (importOriginal) => {
   };
 });
 
+// Loaded apart from the page. The first load can outlast a query.
+await import("@/components/history/rainfall-chart");
+
 type History = Extract<HistoryResult, { intervals: unknown }>;
 const interval: History["intervals"][number] = {
   label: "2026-11-20T00:00:00Z",
@@ -69,7 +72,7 @@ const history: History = {
 it("uses physical bounds for bars and only the label for unverified timing", async () => {
   render(<RainfallHistory history={history} span="7 days" />);
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rainfall view" }), "native");
-  const chart = screen.getByRole("img", { name: /1 missing · 1 excluded/ });
+  const chart = await screen.findByRole("img", { name: /1 missing · 1 excluded/ });
   const bar = within(chart).getByText(/19 Nov, 23:45 to 20 Nov, 00:00 · 0\.0125 mm/).parentElement!;
   expect(bar.tagName).toBe("rect");
   expect(Number(bar.getAttribute("width"))).toBeGreaterThan(0);
@@ -129,7 +132,7 @@ it("plots the complete Stone backfill across the midnight period-end boundary", 
     screen.getByRole("combobox", { name: "Rainfall view" }),
     "cumulative",
   );
-  const chart = screen.getByRole("img", { name: /total since chart start/i });
+  const chart = await screen.findByRole("img", { name: /total since chart start/i });
   expect(within(chart).getByText(/17\.8 mm · 96\/96 usable intervals/)).toBeInTheDocument();
   expect(chart).not.toHaveTextContent("17.8000000");
 });
