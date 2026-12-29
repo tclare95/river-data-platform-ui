@@ -2450,6 +2450,46 @@ describe("measurement explorer", () => {
     expect(stationList().getAllByText("Latest reading unavailable")).toHaveLength(1);
   });
 
+  it("updates an open gauge without disturbing the map, the search or focus", async () => {
+    addPublishedPositions();
+    let arrive: (readings: LateReadings) => void;
+    const late = new Promise<LateReadings>((resolve) => (arrive = resolve));
+    const waiting = items.map((item) => ({ ...item, latest: "loading" as const }));
+    render(<MeasurementExplorer items={waiting} late={late} />);
+    const marker = await screen.findByRole("button", { name: /^Shardlow ·/ });
+    fireEvent.click(marker);
+    const panel = within(screen.getByRole("region", { name: "Shardlow" }));
+    expect(panel.getAllByText("Loading reading").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Find gauge" }));
+    const search = screen.getByRole("combobox", { name: /reference/ });
+    fireEvent.change(search, { target: { value: "kegw" } });
+    const current = screen.getByRole("button", { name: /^Shardlow ·/ });
+    const url = window.location.href;
+    const camera = () =>
+      [mapMock.create, mapMock.jumpTo, mapMock.panBy, mapMock.easeTo, mapMock.setLngLat].map(
+        (call) => call.mock.calls.length,
+      );
+    const before = camera();
+
+    await act(async () =>
+      arrive(
+        items.map(({ measurement, latest }) => [
+          measurement.measurementId,
+          latest as PublicLatest | null,
+        ]),
+      ),
+    );
+    expect(panel.queryByText("Loading reading")).not.toBeInTheDocument();
+    expect(panel.getByText(/^[\d.]+ mASD$/)).toBeInTheDocument();
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("kegw");
+    expect(screen.getByRole("option", { name: /Kegworth/ })).toBeVisible();
+    // The same marker, not a new one.
+    expect(screen.getByRole("button", { name: /^Shardlow ·/ })).toBe(current);
+    expect(camera()).toEqual(before);
+    expect(window.location.href).toBe(url);
+  });
+
   it("marks readings unavailable when the connection drops first", async () => {
     const waiting = items.map((item) => ({ ...item, latest: "loading" as const }));
     render(<MeasurementExplorer items={waiting} late={Promise.reject(new Error("closed"))} />);
