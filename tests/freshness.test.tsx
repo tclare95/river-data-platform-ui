@@ -82,23 +82,22 @@ describe("server time", () => {
     unit: "mASD",
     expectedIntervalSeconds: 900,
   } as PublicMeasurement;
-  const list = (minutes: number, freshness: "fresh" | "stale" = "stale") => (
-    <MeasurementList
-      groups={groupByStation([
-        {
-          measurement,
-          latest: {
-            kind: "instantaneous",
-            status: "available",
-            freshness,
-            observedAt: ago(minutes),
-            value: 1.2,
-            quality: null,
-          } as PublicLatest,
-        },
-      ])}
-    />
-  );
+  const list = (minutes: number, freshness: "fresh" | "stale" = "stale") => {
+    const latest = {
+      kind: "instantaneous",
+      status: "available",
+      freshness,
+      observedAt: ago(minutes),
+      value: 1.2,
+      quality: null,
+    } as PublicLatest;
+    return (
+      <MeasurementList
+        groups={groupByStation([{ measurement, latest }])}
+        latestById={new Map([[measurement.measurementId, latest]])}
+      />
+    );
+  };
   const slowDevice = () =>
     vi.useFakeTimers({
       toFake: ["Date", "setInterval", "clearInterval", "performance"],

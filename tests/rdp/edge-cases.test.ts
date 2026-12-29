@@ -17,7 +17,7 @@ vi.mock("@/lib/rdp/server", async () => ({
   getRdpClient: () => overviewClient,
   RdpError: (await import("@/lib/rdp/errors")).RdpError,
 }));
-const { loadOverview } = await import("@/lib/overview");
+const { loadOverview, READINGS_WAIT_MS } = await import("@/lib/overview");
 
 const NOW = Date.parse("2026-11-19T12:07:00Z");
 
@@ -621,7 +621,11 @@ describe("overview latest batching", () => {
     expect(latestCalls.flat()).toEqual(ids);
     if (overview.status !== "ok") throw new Error("expected ok");
     expect(overview.items.map((item) => item.measurement.measurementId)).toEqual(ids);
-    expect(overview.items.every((item) => item.latest?.status === "available")).toBe(true);
+    expect(
+      overview.items.every(
+        (item) => item.latest && item.latest !== "loading" && item.latest.status === "available",
+      ),
+    ).toBe(true);
   });
 
   it("marks only the failed batch unavailable", async () => {
@@ -632,5 +636,39 @@ describe("overview latest batching", () => {
     expect(overview.items.slice(0, 20).every((item) => item.latest !== null)).toBe(true);
     expect(overview.items.slice(20).map((item) => item.latest)).toEqual(Array(5).fill(null));
     expect(overview.items).toHaveLength(ids.length);
+  });
+
+  it("sends the catalogue without readings that take too long, then supplies them", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { ids, transport, latestCalls } = wideCatalogueTransport(45, "ea-site-42-level");
+      let release: () => void;
+      const cold = new Promise<void>((resolve) => (release = resolve));
+      overviewClient = createRdpClient({
+        mode: "live",
+        transport: async (request) => {
+          if (request.path === "/v1/measurements/latest" && latestCalls.length === 1) await cold;
+          return transport(request);
+        },
+        log: () => undefined,
+      });
+      const loading = loadOverview();
+      await vi.advanceTimersByTimeAsync(READINGS_WAIT_MS);
+      const overview = await loading;
+      if (overview.status !== "ok") throw new Error("expected ok");
+      expect(overview.items.map((item) => item.measurement.measurementId)).toEqual(ids);
+      expect(overview.items.slice(0, 20).every((item) => item.latest !== "loading")).toBe(true);
+      expect(overview.items.slice(20).every((item) => item.latest === "loading")).toBe(true);
+      release!();
+      const late = await overview.late;
+      expect(late?.map(([id]) => id)).toEqual(ids.slice(20));
+      // The failed batch is unavailable. The one before it is not.
+      expect(late?.map(([, latest]) => latest !== null)).toEqual([
+        ...Array(20).fill(true),
+        ...Array(5).fill(false),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
