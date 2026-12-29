@@ -34,7 +34,10 @@ export default async function MyRiversPage() {
           <SavedViews gauges={[]} />
         </>
       ) : followed.source === "account" ? (
-        <AccountSession userId={followed.userId}>
+        <AccountSession
+          userId={followed.userId}
+          following={followed.follows.map((item) => item.key)}
+        >
           <MyRivers
             follows={followed.follows.map(({ key, label, measurementId }) => ({
               key,

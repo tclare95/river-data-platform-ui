@@ -14,6 +14,8 @@ vi.mock("@/components/history/history-chart", async () => {
   return { HistoryChart: () => <p>Chart</p> };
 });
 
+const { HistoryChart } = await import("@/components/history/lazy-charts");
+
 const props: HistoryChartProps = {
   readings: [{ observedAt: "2026-11-18T00:00:00Z", value: 1 }],
   from: "2026-11-13T00:00:00Z",
@@ -29,7 +31,6 @@ afterEach(() => vi.restoreAllMocks());
 it("keeps the page when a chart's code fails to load, and loads it on retry", async () => {
   let fail: (error: Error) => void;
   chart.load.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
-  const { HistoryChart } = await import("@/components/history/lazy-charts");
   render(
     <>
       <p>1.25 mASD</p>

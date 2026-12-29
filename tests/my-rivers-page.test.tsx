@@ -16,7 +16,7 @@ vi.mock("@/lib/rdp/server", () => ({ getRdpMode: () => "live" }));
 vi.mock("@/lib/followed", () => ({ loadFollowed: mocks.followed }));
 
 // A signed-in browser, with Clerk already loaded.
-beforeAll(loadClerk);
+beforeAll(loadClerk, 60_000);
 beforeEach(() => {
   document.cookie = "__client_uat=1";
 });

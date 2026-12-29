@@ -51,14 +51,16 @@ const useSaved = () =>
 const inputClass =
   "min-h-10 w-full min-w-0 flex-1 rounded-md border border-line-input bg-surface px-2 text-base sm:text-sm";
 
-export function FavouriteButton({
-  name,
-  queries,
-}: {
+type FavouriteProps = {
   name: string;
   /** Every identity of this gauge, with the one to save first. */
   queries: readonly [string, ...string[]];
-}) {
+};
+/** Only when signed out. Signed in, My Rivers lists follows, so Follow is the one way to add a gauge. */
+export function FavouriteButton(props: FavouriteProps) {
+  return <ForAccount fallback={<DeviceFavourite {...props} />}>{() => null}</ForAccount>;
+}
+function DeviceFavourite({ name, queries }: FavouriteProps) {
   const saved = useSaved();
   const [message, setMessage] = useState("");
   const status = useRef<HTMLSpanElement>(null);
@@ -66,7 +68,7 @@ export function FavouriteButton({
   useEffect(() => {
     if (message) status.current?.scrollIntoView?.({ block: "nearest" });
   }, [message]);
-  // The button's name depends on being signed in, so wait instead of changing it.
+  // Someone signed in shouldn't see it while Clerk loads. If Clerk is blocked, it is all that can be offered.
   if (useAccountPending() || saved.status !== "ready") return null;
   const favourite = saved.favourites.some((item) =>
     queries.some((query) => sameFavourite(item.query, query)),
@@ -82,10 +84,7 @@ export function FavouriteButton({
           else setMessage(favourite ? "Removed" : "Saved on this device only");
         }}
       >
-        {/* Signed in, My Rivers lists follows instead. */}
-        <ForAccount fallback={favourite ? "Remove from My Rivers" : "Add to My Rivers"}>
-          {() => (favourite ? "Remove favourite" : "Add favourite")}
-        </ForAccount>
+        {favourite ? "Remove from My Rivers" : "Add to My Rivers"}
       </Button>
       <span ref={status} role="status" className="block">
         {message}
@@ -532,50 +531,52 @@ function DeviceSaved({
               focusPanel();
             }}
           />
-          <section aria-label="Favourites">
-            <h2 className="font-semibold">Favourites</h2>
-            {saved.favourites.length ? (
-              <ul className="divide-y divide-line">
-                {saved.favourites.map(({ name, query }) => {
-                  const note = favouriteNote(query);
-                  return (
-                    <li key={query} className="py-1">
-                      <div className="flex items-center gap-3">
-                        {note ? (
-                          <p className="min-w-0 flex-1 wrap-anywhere">{name}</p>
-                        ) : (
+          {signedIn && !saved.favourites.length ? null : (
+            <section aria-label="Favourites">
+              <h2 className="font-semibold">Favourites</h2>
+              {saved.favourites.length ? (
+                <ul className="divide-y divide-line">
+                  {saved.favourites.map(({ name, query }) => {
+                    const note = favouriteNote(query);
+                    return (
+                      <li key={query} className="py-1">
+                        <div className="flex items-center gap-3">
+                          {note ? (
+                            <p className="min-w-0 flex-1 wrap-anywhere">{name}</p>
+                          ) : (
+                            <button
+                              type="button"
+                              className="link min-h-10 min-w-0 flex-1 text-left font-medium wrap-anywhere"
+                              onClick={() => onOpenFavourite(query)}
+                            >
+                              {name}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            className="link min-h-10 min-w-0 flex-1 text-left font-medium wrap-anywhere"
-                            onClick={() => onOpenFavourite(query)}
+                            aria-label={`Remove favourite ${name}`}
+                            className="link min-h-10"
+                            onClick={() => {
+                              if (report(deviceStore.removeFavourite(query), "Favourite removed"))
+                                focusPanel();
+                            }}
                           >
-                            {name}
+                            Remove
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label={`Remove favourite ${name}`}
-                          className="link min-h-10"
-                          onClick={() => {
-                            if (report(deviceStore.removeFavourite(query), "Favourite removed"))
-                              focusPanel();
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      {note ? <p className="text-ink-muted">{note}</p> : null}
-                      {signedIn ? (
-                        <FollowFavourite name={name} measurements={followable(query)} />
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-ink-muted">Add favourites from station details</p>
-            )}
-          </section>
+                        </div>
+                        {note ? <p className="text-ink-muted">{note}</p> : null}
+                        {signedIn ? (
+                          <FollowFavourite name={name} measurements={followable(query)} />
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-ink-muted">Add favourites from station details</p>
+              )}
+            </section>
+          )}
         </>
       ) : saved.status === "corrupt" ? (
         <>
