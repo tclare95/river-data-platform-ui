@@ -159,7 +159,7 @@ export async function withDeadlineAndRetry(
   }
 }
 
-function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+export function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new RdpError("TIMEOUT"));
     const timer = setTimeout(() => {

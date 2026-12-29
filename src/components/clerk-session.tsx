@@ -66,6 +66,12 @@ function Bridge({
 const unverified =
   "Your account wasn’t deleted. Confirm it’s you to continue. If you can’t, sign out, sign in again and retry within 10 minutes.";
 
+/** A lost answer says nothing about what was removed. Any other failure comes from Clerk's check, before anything was. */
+const requestDeletion = (userId: string) =>
+  deleteMyAccount(userId).catch(() => ({
+    error: "Couldn’t delete your account. Some of your data may already be removed. Try again.",
+  }));
+
 function SessionDelete({ onDeleted }: Pick<Props, "onDeleted">) {
   const { userId, isLoaded } = useAuth();
   // Keyed, so a confirmation opened for one account never carries over to the next.
@@ -73,7 +79,7 @@ function SessionDelete({ onDeleted }: Pick<Props, "onDeleted">) {
 }
 function Delete({ userId, onDeleted }: { userId: string } & Pick<Props, "onDeleted">) {
   const { signOut } = useClerk();
-  const deleteVerified = useReverification(deleteMyAccount);
+  const deleteVerified = useReverification(requestDeletion);
   const [step, setStep] = useState<"idle" | "confirm" | "cancelled">("idle");
   // Not a transition: Clerk may wait for a router transition, which React holds back until this one ends.
   const [pending, setPending] = useState(false);
@@ -93,7 +99,7 @@ function Delete({ userId, onDeleted }: { userId: string } & Pick<Props, "onDelet
       return setMessage(
         isReverificationCancelledError(error)
           ? unverified
-          : "Couldn’t delete your account. Some of your data may already be removed. Try again.",
+          : "Couldn’t delete your account. Try again.",
       );
     }
     onDeleted();

@@ -425,8 +425,7 @@ describe("account deletion", () => {
   });
 
   it("keeps the identity when community data can't be removed, and allows a retry", async () => {
-    // An older platform release answers "invalid".
-    mocks.fetch.mockResolvedValueOnce(Response.json({ error: "invalid" }, { status: 400 }));
+    mocks.fetch.mockResolvedValueOnce(Response.json({ error: "conflict" }, { status: 409 }));
     const user = await confirmDeletion();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Some of your data may already be removed",
@@ -436,6 +435,38 @@ describe("account deletion", () => {
     expect(mocks.revalidate).toHaveBeenCalledWith("/account");
     await user.click(await screen.findByRole("button", { name: "Delete permanently" }));
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
+  });
+
+  it.each([
+    ["throttled", { Reason: "ReservedFunctionConcurrentInvocationLimitExceeded" }, 429],
+    // An older platform release.
+    ["refused", { error: "invalid" }, 400],
+  ])("doesn't suggest data was removed when the call was %s", async (_, body, status) => {
+    mocks.fetch.mockImplementation(async () => Response.json(body, { status }));
+    await confirmDeletion();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^Couldn’t delete your account. Try again.$/,
+    );
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+    // The list on screen is still right, so it isn't read again.
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+
+  it("doesn't suggest data was removed when the sign-in check itself fails", async () => {
+    session([11, -1]);
+    mocks.verify.mockRejectedValueOnce(new Error("offline"));
+    await confirmDeletion();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^Couldn’t delete your account. Try again.$/,
+    );
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("says data may be removed when the answer was lost", async () => {
+    mocks.fetch.mockRejectedValueOnce(new Error("timeout"));
+    expect(await deleteMyAccount("user_one")).toEqual({
+      error: "Couldn’t delete your account. Some of your data may already be removed. Try again.",
+    });
   });
 
   it("refreshes the page after a failed identity deletion, without details", async () => {
