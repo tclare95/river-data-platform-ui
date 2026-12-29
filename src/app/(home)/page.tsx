@@ -20,6 +20,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         <ServerClock servedAt={overview.servedAt}>
           <MeasurementExplorer
             items={overview.status === "ok" ? overview.items : []}
+            late={overview.status === "ok" ? overview.late : undefined}
             catalogueUnavailable={overview.status === "unavailable"}
             initialState={readExplorerState(params)}
           />

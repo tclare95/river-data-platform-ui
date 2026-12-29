@@ -4,14 +4,17 @@ import { LatestLine } from "@/components/latest-reading";
 import { useServerNow } from "@/components/server-clock";
 import type { StationGroup } from "@/lib/discovery";
 import { measurementPath, parameterLabel } from "@/lib/labels";
+import type { OverviewItem } from "@/lib/overview";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 
 /** Stations with their published measurements; each measurement row links to its detail page. */
 export function MeasurementList({
   groups,
+  latestById,
   comparisonAction,
 }: {
   groups: readonly StationGroup[];
+  latestById: ReadonlyMap<string, OverviewItem["latest"]>;
   comparisonAction?: (measurement: PublicMeasurement) => ReactNode;
 }) {
   const now = useServerNow();
@@ -26,7 +29,7 @@ export function MeasurementList({
             ) : null}
           </div>
           <ul className="divide-y divide-line">
-            {group.items.map(({ measurement, latest }) => (
+            {group.items.map(({ measurement }) => (
               <li
                 key={measurement.measurementId}
                 className="relative transition-colors hover:bg-canvas"
@@ -42,7 +45,11 @@ export function MeasurementList({
                     {parameterLabel(measurement.parameter)}
                   </Link>
                   <p className="text-sm">
-                    <LatestLine measurement={measurement} latest={latest} now={now} />
+                    <LatestLine
+                      measurement={measurement}
+                      latest={latestById.get(measurement.measurementId) ?? null}
+                      now={now}
+                    />
                   </p>
                   {comparisonAction?.(measurement)}
                 </div>

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ageInDays, formatNumber, formatPeriod, formatTime } from "@/lib/format";
 import { shownFreshness } from "@/lib/freshness";
+import type { OverviewItem } from "@/lib/overview";
 import type { PublicLatest, PublicMeasurement } from "@/lib/rdp/public";
 
 export function Time({ value }: { value: string }) {
@@ -109,10 +110,11 @@ export function LatestLine({
   showFreshness = false,
 }: {
   measurement: PublicMeasurement;
-  latest: PublicLatest | null;
+  latest: OverviewItem["latest"];
   now: number | null;
   showFreshness?: boolean;
 }) {
+  if (latest === "loading") return <span className="text-ink-muted">Loading reading</span>;
   const view = describeLatest(measurement, latest, now);
   if (view.state === "unavailable")
     return <span className="text-ink-muted">Latest reading unavailable</span>;

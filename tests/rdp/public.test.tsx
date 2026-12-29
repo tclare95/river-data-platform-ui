@@ -87,7 +87,12 @@ describe("rendering an ineligible interval", () => {
       source: { label: "Environment Agency", attribution: "OGL" },
     };
     const items = [{ measurement, latest: toPublicLatest(LATEST) }];
-    render(<MeasurementList groups={groupByStation(items)} />);
+    render(
+      <MeasurementList
+        groups={groupByStation(items)}
+        latestById={new Map(items.map((item) => [item.measurement.measurementId, item.latest]))}
+      />,
+    );
     const item = screen.getByRole("link", { name: /Rainfall/ }).closest("li")!;
     expect(item).toHaveTextContent("Depth failed quality checks");
     expect(item.textContent).not.toMatch(/\d\s*mm/);

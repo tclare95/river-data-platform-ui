@@ -28,7 +28,7 @@ import {
   type ExplorerState,
 } from "@/lib/explorer-state";
 import { LOCATION_ZOOM, readMapContext, type MapContext } from "@/lib/map-context";
-import type { OverviewItem } from "@/lib/overview";
+import type { LateReadings, OverviewItem } from "@/lib/overview";
 import type { PublicMeasurement } from "@/lib/rdp/public";
 import { favouriteQuery, hasValidPeriod, viewQuery, type SavedItem } from "@/lib/saved";
 
@@ -44,6 +44,41 @@ function comparisonBlock(selected: readonly PublicMeasurement[], candidate: Publ
   }
   if (selected.length >= COMPARE_SLOTS.length) return "Four measurements selected";
   if (needsMoreCompareAxes([...selected, candidate])) return "Needs a third axis";
+}
+
+/** How long the page says that readings are loading. */
+export const LATE_READINGS_MS = 15_000;
+
+/** Late readings are kept out of `items`, so that their arrival doesn't rebuild the map's markers. */
+function useLatest(items: readonly OverviewItem[], late: Promise<LateReadings> | undefined) {
+  const [arrived, setArrived] = useState<{ late: typeof late; readings: LateReadings }>();
+  useEffect(() => {
+    if (!late) return;
+    let current = true;
+    const show = (readings: LateReadings) => {
+      if (current) setArrived({ late, readings });
+    };
+    const giveUp = () => show([]);
+    // Browsers don't always report that the page's connection dropped. Readings that still arrive replace this.
+    const timer = setTimeout(giveUp, LATE_READINGS_MS);
+    late.then((readings) => {
+      clearTimeout(timer);
+      show(readings);
+    }, giveUp);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [late]);
+  return useMemo(() => {
+    const settled = arrived && arrived.late === late ? new Map(arrived.readings) : undefined;
+    return new Map(
+      items.map(({ measurement: { measurementId }, latest }) => [
+        measurementId,
+        settled && latest === "loading" ? (settled.get(measurementId) ?? null) : latest,
+      ]),
+    );
+  }, [items, late, arrived]);
 }
 
 function openingPanel(map: MapContext): WorkspacePanel | null {
@@ -74,12 +109,16 @@ export function MeasurementExplorer({
   initialQuery = { q: "", type: null },
   initialState,
   catalogueUnavailable,
+  late,
 }: {
   items: readonly OverviewItem[];
+  /** The readings that `items` marks as loading. */
+  late?: Promise<LateReadings>;
   initialQuery?: DiscoveryQuery;
   initialState?: ExplorerState;
   catalogueUnavailable?: boolean;
 }) {
+  const latestById = useLatest(items, late);
   // The router can restore a cached server payload whose query predates native history updates. A link from another page
   // renders this one before the address changes, so only then is the server's query the right one.
   const [state, setState] = useState(() =>
@@ -349,6 +388,7 @@ export function MeasurementExplorer({
         setPanel={setPanel}
         stations={stations}
         items={items}
+        latestById={latestById}
         filteredStationIds={filteredStationIds}
         initialContext={mapRestore.context}
         focusOnMount={mapRestore.focus}
@@ -557,7 +597,11 @@ export function MeasurementExplorer({
               ) : items.length === 0 ? (
                 <EmptyState title="No measurements yet" />
               ) : groups.length > 0 ? (
-                <MeasurementList groups={groups} comparisonAction={addToComparison} />
+                <MeasurementList
+                  groups={groups}
+                  latestById={latestById}
+                  comparisonAction={addToComparison}
+                />
               ) : (
                 <EmptyState
                   title="No matching measurements"
