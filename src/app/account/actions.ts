@@ -28,7 +28,8 @@ export async function accountFollows(shownTo: string) {
 /** The session decides whose account is deleted. A different `shownTo` refuses it. */
 export async function deleteMyAccount(shownTo: string) {
   const result = await deleteAccount(shownTo);
-  // Data may be gone even though the account remains, so the page must not keep showing it.
-  if ("error" in result) revalidatePath("/account");
+  // Data may be gone even though the account remains, so the page must not keep showing it. When nothing changed, reading
+  // the list again would only add to the load that may have caused the failure.
+  if ("error" in result && !("unchanged" in result)) revalidatePath("/account");
   return result;
 }

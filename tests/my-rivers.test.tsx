@@ -265,8 +265,14 @@ describe("My Rivers", () => {
   });
 
   it("reads again on return after five minutes, not sooner", async () => {
+    const listening = vi.spyOn(document, "addEventListener");
     await show(all);
     await screen.findByRole("heading", { name: "River Tees" });
+    // The page starts listening just after it shows the readings, which can take longer on a busy machine.
+    await waitFor(() =>
+      expect(listening).toHaveBeenCalledWith("visibilitychange", expect.any(Function)),
+    );
+    listening.mockRestore();
     const later = vi.spyOn(Date, "now");
     const start = new Date().getTime();
     later.mockReturnValue(start + 60_000);

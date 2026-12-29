@@ -34,6 +34,7 @@ const viewsUnavailable = "Your account’s views are unavailable.";
 const viewErrors = new Set("conflict name view duplicate limit full gone invalid".split(" "));
 const switched = "You’re now signed in to a different account. Refresh the page.";
 const signIn = "Sign in to continue.";
+const notDeleted = "Couldn’t delete your account. Try again.";
 
 /** `shownTo` is the account on screen. It can only refuse a call, after another tab changed account. */
 type Shown = { shownTo: string };
@@ -48,13 +49,19 @@ export async function community(
   action: CommunityAction | "list" | "delete",
   key?: string,
   shown?: Shown,
-): Promise<{ userId: string; account: Account } | { error: string; switched?: true }>;
+): Promise<
+  { userId: string; account: Account } | { error: string; switched?: true; unchanged?: true }
+>;
 export async function community(
   action: CommunityAction | "list" | "delete" | ViewRequest["action"],
   key = "",
   shown?: Shown | ViewCall,
-): Promise<{ userId: string; account: Account } | ViewsResult> {
+): Promise<
+  { userId: string; account: Account } | ViewsResult | { error: string; unchanged: true }
+> {
   const view = shown && "fields" in shown ? shown : undefined;
+  // Only a deletion needs to know that a failure changed nothing.
+  const unchanged = action === "delete" ? { unchanged: true as const } : undefined;
   const unavailable = view ? viewsUnavailable : measurementsUnavailable;
   if (!accountsEnabled()) return { error: unavailable };
   try {
@@ -100,6 +107,9 @@ export async function community(
         : { error: unavailable };
     }
     if (!response.ok) {
+      // Refused, or throttled and never run. A 409 or 5xx can follow part of a deletion.
+      if (unchanged && [400, 403, 429].includes(response.status))
+        return { error: unavailable, ...unchanged };
       if (action === "follow" && data.error === "ineligible")
         return { error: "This measurement is no longer published." };
       return { error: Object.hasOwn(errors, data.error) ? errors[data.error] : unavailable };
@@ -111,7 +121,9 @@ export async function community(
     )
       return { error: unavailable };
     return { userId, account: data };
-  } catch {
+  } catch (error) {
+    if (unchanged && (error as { notSent?: boolean } | null)?.notSent)
+      return { error: unavailable, ...unchanged };
     return { error: unavailable };
   }
 }
@@ -134,12 +146,16 @@ export async function deleteAccount(shownTo: string) {
     if (!session.has({ reverification: "strict" })) return reverificationError("strict");
     userId = session.userId;
   } catch {
-    return { error: "Couldn’t delete your account. Try again." };
+    return { error: notDeleted };
   }
-  if ("error" in (await community("delete")))
+  const cleared = await community("delete");
+  if ("error" in cleared) {
+    // An earlier attempt may have removed something, so this says nothing about the data.
+    if (cleared.unchanged) return { error: notDeleted, unchanged: true as const };
     return {
       error: "Couldn’t delete your account. Some of your data may already be removed. Try again.",
     };
+  }
   try {
     await (await clerkClient()).users.deleteUser(userId);
   } catch (error) {

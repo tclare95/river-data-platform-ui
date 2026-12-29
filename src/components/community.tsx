@@ -31,6 +31,7 @@ import {
 } from "@/lib/follows";
 import { Button } from "./button";
 import { NavLink } from "./nav-link";
+import { PageHeader } from "./page-header";
 
 export type Auth = { isLoaded: boolean; userId: string | null };
 type Session = Auth & {
@@ -56,8 +57,12 @@ export const loadClerk = async () => (clerk = await import("./clerk-session"));
 const needsClerk = () =>
   /(?:^|;\s*)__client_uat[^=;]*=[1-9]/.test(document.cookie) ||
   window.location.href.includes("__clerk_");
+/** Set to the time of a deletion made in this browser, until it closes. Read by restored pages and `/account/deleted`. */
+const DELETED_COOKIE = "account_deleted";
+const wasDeleted = () => document.cookie.includes(`${DELETED_COOKIE}=`);
+/** Changes when anyone signs in or out. The deletion counts too, because Clerk's cookies can outlive a failed sign-out. */
 const sessionCookies = () =>
-  (document.cookie.match(/__client_uat[^=;]*=[^;]*/g) ?? []).toSorted().join();
+  (document.cookie.match(/(?:__client_uat|account_deleted)[^=;]*=[^;]*/g) ?? []).toSorted().join();
 /** Another tab can sign in while this one is in the background. */
 function subscribeToReturn(onChange: () => void) {
   window.addEventListener("focus", onChange);
@@ -123,7 +128,10 @@ function Sessions({ children }: { children: ReactNode }) {
       window.removeEventListener("pageshow", onShow);
     };
   }, []);
-  const onDeleted = useCallback(() => setDeleted(true), []);
+  const onDeleted = useCallback(() => {
+    document.cookie = `${DELETED_COOKIE}=${Date.now()}; path=/; SameSite=Lax`;
+    setDeleted(true);
+  }, []);
   const onFail = useCallback(() => setFailed(true), []);
   // Clerk answers once and then only stops when it is changing the session.
   const ended = deleted ? "deleted" : left || reported?.isLoaded === false ? "changing" : undefined;
@@ -233,6 +241,37 @@ export function AccountSession({
     </p>
   ) : (
     children
+  );
+}
+
+const never = () => () => {};
+/** Says the account was deleted only after a deletion in this browser, and only once it's known that nobody is signed in. */
+export function AccountDeleted() {
+  const session = useContext(Session);
+  const pending = useAccountPending();
+  const deleted = useSyncExternalStore(never, wasDeleted, () => false);
+  if (deleted && session?.isLoaded && !session.userId)
+    return (
+      <>
+        <PageHeader title="Your account was deleted" />
+        <p className="mt-4">
+          Your follows and saved views are gone too. Backups are erased within 35 days.
+        </p>
+      </>
+    );
+  return (
+    <>
+      <PageHeader title="Account" />
+      {deleted && pending ? (
+        <p role="status" className="mt-4">
+          Checking your account…
+        </p>
+      ) : (
+        <Link href="/account" className="link mt-4 inline-block">
+          My measurements
+        </Link>
+      )}
+    </>
   );
 }
 
