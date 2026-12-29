@@ -9,7 +9,8 @@ export type ViewRequest =
   { action: "views"; key: ""; version?: undefined } | (ViewChange & { version: number });
 /** `code` is the service's own refusal. Without one, the service gave no usable answer. */
 export type ViewsResult =
-  { saved: AccountViews } | { error: string; code?: string; current?: AccountViews };
+  | { saved: AccountViews }
+  | { error: string; code?: string; current?: AccountViews; switched?: true };
 
 export function readAccountViews(data: unknown): AccountViews | undefined {
   const { version, views } = (data ?? {}) as Record<string, unknown>;

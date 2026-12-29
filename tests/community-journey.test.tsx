@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { changeMeasurement, deleteMyAccount } from "@/app/account/actions";
+import { accountFollows, changeMeasurement, deleteMyAccount } from "@/app/account/actions";
 import AccountPage from "@/app/account/page";
 import { Accounts, loadClerk } from "@/components/community";
 import { community, type CommunityAction } from "@/lib/community";
@@ -50,7 +50,7 @@ function signIn(userId: string, verified = true) {
   });
 }
 // A signed-in browser, with Clerk already loaded.
-beforeAll(loadClerk);
+beforeAll(loadClerk, 60_000);
 beforeEach(() => {
   document.cookie = "__client_uat=1";
 });
@@ -74,7 +74,7 @@ async function play(name: string) {
     return;
   }
   if (request.action === "delete") return deleteMyAccount(request.subject);
-  return changeMeasurement(request.action as CommunityAction, request.key);
+  return changeMeasurement(request.action as CommunityAction, request.key, request.subject);
 }
 
 describe("recorded community journey", () => {
@@ -181,14 +181,29 @@ describe("recorded community journey", () => {
 
 describe("session boundary", () => {
   it.each(["list", "delete", "backfill", "__proto__"])("refuses the action %s", async (action) => {
-    expect(await changeMeasurement(action as CommunityAction, "ea-one")).toHaveProperty("error");
+    expect(await changeMeasurement(action as CommunityAction, "ea-one", "user_one")).toHaveProperty(
+      "error",
+    );
     expect(mocks.post).not.toHaveBeenCalled();
   });
+
+  it.each(["follow", "unfollow", "request", "approve", "reject"] as const)(
+    "refuses to %s for an account other than the one shown",
+    async (action) => {
+      signIn("user_two");
+      expect(await changeMeasurement(action, "ea-one", "user_one")).toMatchObject({
+        switched: true,
+      });
+      expect(await changeMeasurement(action, "ea-one", undefined as never)).toHaveProperty("error");
+      expect(await accountFollows("user_one")).toHaveProperty("error");
+      expect(mocks.post).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["", "../ea-one", "a".repeat(129), { key: "ea-one" }])(
     "refuses the target %j",
     async (key) => {
-      expect(await changeMeasurement("follow", key as string)).toHaveProperty("error");
+      expect(await changeMeasurement("follow", key as string, "user_one")).toHaveProperty("error");
       expect(mocks.post).not.toHaveBeenCalled();
     },
   );

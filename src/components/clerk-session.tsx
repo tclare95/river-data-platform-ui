@@ -2,31 +2,35 @@
 
 import { ClerkProvider, UserButton, useAuth, useClerk, useReverification } from "@clerk/nextjs";
 import { isReverificationCancelledError } from "@clerk/nextjs/errors";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { deleteMyAccount } from "@/app/account/actions";
+import { replacePage } from "@/lib/page-load";
 import { Button } from "./button";
 import type { Auth } from "./community";
 
 // Clerk's own deletion would leave follows and requests behind. DeleteAccount removes both.
 const profile = { appearance: { elements: { profileSection__danger: { display: "none" } } } };
 
+const SIGN_OUT_MS = 3_000;
+
 type Props = {
   /** Sign-in opens each time this goes up. */
   signInRequests: number;
   onAuth: (auth: Auth) => void;
   onFail: () => void;
+  onDeleted: () => void;
   userButton: HTMLElement | null;
   deletion: HTMLElement | null;
 };
 
 /** Everything that needs Clerk in the browser. Import it only through `loadClerk`, so that browsing signed out never does. */
-export function ClerkSession({ userButton, deletion, ...bridge }: Props) {
+export function ClerkSession({ userButton, deletion, onDeleted, ...bridge }: Props) {
   return (
     <ClerkProvider>
       <Bridge {...bridge} />
       {userButton && createPortal(<UserButton userProfileProps={profile} />, userButton)}
-      {deletion && createPortal(<SessionDelete />, deletion)}
+      {deletion && createPortal(<SessionDelete onDeleted={onDeleted} />, deletion)}
     </ClerkProvider>
   );
 }
@@ -62,35 +66,45 @@ function Bridge({
 const unverified =
   "Your account wasn’t deleted. Confirm it’s you to continue. If you can’t, sign out, sign in again and retry within 10 minutes.";
 
-function SessionDelete() {
+function SessionDelete({ onDeleted }: Pick<Props, "onDeleted">) {
   const { userId, isLoaded } = useAuth();
   // Keyed, so a confirmation opened for one account never carries over to the next.
-  return isLoaded && userId ? <Delete key={userId} userId={userId} /> : null;
+  return isLoaded && userId ? <Delete key={userId} userId={userId} onDeleted={onDeleted} /> : null;
 }
-function Delete({ userId }: { userId: string }) {
+function Delete({ userId, onDeleted }: { userId: string } & Pick<Props, "onDeleted">) {
   const { signOut } = useClerk();
   const deleteVerified = useReverification(deleteMyAccount);
   const [step, setStep] = useState<"idle" | "confirm" | "cancelled">("idle");
-  const [pending, start] = useTransition();
+  // Not a transition: Clerk may wait for a router transition, which React holds back until this one ends.
+  const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string>();
   const warning = useId();
-  const remove = () =>
-    start(async () => {
-      setMessage(undefined);
-      try {
-        const result = await deleteVerified(userId);
-        if (!("deleted" in result))
-          return setMessage("error" in result ? result.error : unverified);
-      } catch (error) {
-        return setMessage(
-          isReverificationCancelledError(error)
-            ? unverified
-            : "Couldn’t delete your account. Some of your data may already be removed. Try again.",
-        );
+  async function remove() {
+    setMessage(undefined);
+    setPending(true);
+    try {
+      const result = await deleteVerified(userId);
+      if (!("deleted" in result)) {
+        setPending(false);
+        return setMessage("error" in result ? result.error : unverified);
       }
-      // The session ended with the account, so Clerk may refuse to sign it out.
-      await signOut({ redirectUrl: "/" }).catch(() => window.location.replace("/"));
-    });
+    } catch (error) {
+      setPending(false);
+      return setMessage(
+        isReverificationCancelledError(error)
+          ? unverified
+          : "Couldn’t delete your account. Some of your data may already be removed. Try again.",
+      );
+    }
+    onDeleted();
+    // Signing out clears Clerk's cookies. The session ended with the account, so Clerk can refuse, never answer or
+    // unmount this first. The callback stops Clerk navigating, and the page is left whatever happens.
+    await Promise.race([
+      Promise.resolve(signOut(() => undefined)).catch(() => undefined),
+      new Promise((done) => setTimeout(done, SIGN_OUT_MS)),
+    ]);
+    replacePage("/account/deleted");
+  }
   return (
     <section className="mt-8">
       <h2 className="mb-3 text-lg font-semibold">Delete account</h2>
@@ -105,7 +119,7 @@ function Delete({ userId }: { userId: string }) {
             <Button
               aria-describedby={warning}
               aria-disabled={pending}
-              onClick={() => !pending && remove()}
+              onClick={() => !pending && void remove()}
             >
               {pending ? "Deleting…" : "Delete permanently"}
             </Button>

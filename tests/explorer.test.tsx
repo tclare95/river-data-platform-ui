@@ -40,6 +40,8 @@ const mapMock = vi.hoisted(() => ({
   addLayer: vi.fn(),
 }));
 
+// Loaded apart from the explorer. The first load can outlast a query.
+await import("@/components/compare/comparison-body");
 vi.mock("maplibre-gl", () => ({
   setWorkerUrl: vi.fn(),
   Map: class {

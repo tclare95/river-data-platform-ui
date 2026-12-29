@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,13 +15,27 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
-import { changeMeasurement } from "@/app/account/actions";
+import { flushSync } from "react-dom";
+import { reloadPage } from "@/lib/page-load";
 import type { CommunityAction } from "@/lib/community";
+import {
+  changeFollow,
+  getFollows,
+  getRefused,
+  giveFollows,
+  keepFollows,
+  loadFollows,
+  needFollows,
+  sendChange,
+  subscribeFollows,
+} from "@/lib/follows";
 import { Button } from "./button";
 import { NavLink } from "./nav-link";
 
 export type Auth = { isLoaded: boolean; userId: string | null };
 type Session = Auth & {
+  /** Why private content must go: the account was deleted, or Clerk is changing the session, or the page was left. */
+  ended?: "deleted" | "changing";
   signIn: () => void;
   signInState: "idle" | "opening" | "failed";
 };
@@ -41,6 +56,8 @@ export const loadClerk = async () => (clerk = await import("./clerk-session"));
 const needsClerk = () =>
   /(?:^|;\s*)__client_uat[^=;]*=[1-9]/.test(document.cookie) ||
   window.location.href.includes("__clerk_");
+const sessionCookies = () =>
+  (document.cookie.match(/__client_uat[^=;]*=[^;]*/g) ?? []).toSorted().join();
 /** Another tab can sign in while this one is in the background. */
 function subscribeToReturn(onChange: () => void) {
   window.addEventListener("focus", onChange);
@@ -65,6 +82,8 @@ function Sessions({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const [userButton, setUserButton] = useState<HTMLElement | null>(null);
   const [deletion, setDeletion] = useState<HTMLElement | null>(null);
+  const [deleted, setDeleted] = useState(false);
+  const [left, setLeft] = useState(false);
   // Once loaded, Clerk stays until the document goes, including after signing out.
   if (needed && !wanted) setWanted(true);
 
@@ -84,13 +103,40 @@ function Sessions({ children }: { children: ReactNode }) {
     setWanted(true);
     setRequests((count) => count + 1);
   }, []);
+  // The browser can keep a page it leaves and show it again on Back. Keep it without private content, and only bring
+  // that back if nobody has signed in or out since.
+  useEffect(() => {
+    let cookies = "";
+    const onHide = () => {
+      cookies = sessionCookies();
+      flushSync(() => setLeft(true));
+    };
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (sessionCookies() === cookies) setLeft(false);
+      else reloadPage();
+    };
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, []);
+  const onDeleted = useCallback(() => setDeleted(true), []);
   const onFail = useCallback(() => setFailed(true), []);
-  const isLoaded = reported ? reported.isLoaded : needed === false;
-  const userId = reported?.userId ?? null;
+  // Clerk answers once and then only stops when it is changing the session.
+  const ended = deleted ? "deleted" : left || reported?.isLoaded === false ? "changing" : undefined;
+  const isLoaded = !ended && (reported ? reported.isLoaded : needed === false);
+  const userId = ended ? null : (reported?.userId ?? null);
+  // Before paint, so one account's follows never show for the next.
+  useLayoutEffect(() => {
+    if (isLoaded || deleted) keepFollows(userId);
+  }, [isLoaded, deleted, userId]);
   const signInState = failed ? "failed" : requests > 0 && !reported ? "opening" : "idle";
   const session = useMemo(
-    () => ({ isLoaded, userId, signIn, signInState }) as const,
-    [isLoaded, userId, signIn, signInState],
+    () => ({ isLoaded, userId, ended, signIn, signInState }) as const,
+    [isLoaded, userId, ended, signIn, signInState],
   );
   const slots = useMemo(() => ({ userButton: setUserButton, deletion: setDeletion }), []);
   return (
@@ -101,6 +147,7 @@ function Sessions({ children }: { children: ReactNode }) {
           signInRequests={requests}
           onAuth={setReported}
           onFail={onFail}
+          onDeleted={onDeleted}
           userButton={userButton}
           deletion={deletion}
         />
@@ -155,17 +202,34 @@ function SessionNav() {
   );
 }
 
-/** Hides one account's data when another tab signs out or switches account. Clerk refreshes only the tab that did it. */
-export function AccountSession({ userId, children }: { userId: string; children: ReactNode }) {
+/** Hides one account's data once its session ends or changes, for any reason. Clerk refreshes only the tab that did it. */
+export function AccountSession({
+  userId,
+  following,
+  children,
+}: {
+  userId: string;
+  /** The follows this page shows, so that nothing reads them again. */
+  following: readonly string[];
+  children: ReactNode;
+}) {
   const { userId: current, isLoaded } = useSession();
+  const ended = useContext(Session)?.ended;
   const router = useRouter();
   const changed = isLoaded && current !== userId;
+  const refused = useSyncExternalStore(subscribeFollows, getRefused, () => null);
   useEffect(() => {
-    if (changed) router.refresh();
-  }, [changed, current, router]);
-  return changed ? (
+    if (changed || refused) router.refresh();
+  }, [changed, refused, current, router]);
+  const mine = isLoaded && current === userId;
+  useEffect(() => {
+    if (mine) giveFollows(userId, following);
+  }, [mine, userId, following]);
+  return changed || ended ? (
     <p role="status" className="mt-6">
-      Your account changed. Refresh the page.
+      {ended === "deleted"
+        ? "Your account was deleted."
+        : "Your account changed. Refresh the page."}
     </p>
   ) : (
     children
@@ -219,11 +283,85 @@ export function MeasurementAction(props: Props) {
 }
 function SessionAction(props: Props) {
   const { userId, isLoaded } = useSession();
+  const refused = useSyncExternalStore(subscribeFollows, getRefused, () => null);
   if (!isLoaded) return null;
   if (!userId) return <SignIn>Sign in to {labels[props.action].toLowerCase()}</SignIn>;
-  return <Save key={userId + props.target} {...props} />;
+  const key = userId + props.target;
+  return (
+    <>
+      {props.action === "follow" ? (
+        <FollowButton key={key} userId={userId} target={props.target} />
+      ) : (
+        <Save key={key} userId={userId} {...props} />
+      )}
+      {/* Outside the keyed control, so it is still there once Clerk reports the new account. */}
+      {refused === props.target && (
+        <span role="alert" className="text-sm text-danger">
+          Your account changed in another tab. Nothing was saved.
+        </span>
+      )}
+    </>
+  );
 }
-function Save({ action, target }: Props) {
+
+/** Follows or unfollows. Every one on the page shares the same list. */
+function FollowButton({ userId, target }: { userId: string; target: string }) {
+  const shared = useSyncExternalStore(subscribeFollows, getFollows, () => null);
+  const follows = shared?.userId === userId ? shared : null;
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<string>();
+  const [changed, setChanged] = useState(false);
+  useEffect(() => needFollows(userId), [userId]);
+
+  const following = follows?.status === "ready" && follows.keys.has(target);
+  const change = () =>
+    start(async () => {
+      setMessage(undefined);
+      const result = await changeFollow(userId, following ? "unfollow" : "follow", target);
+      if ("error" in result) setMessage(result.error);
+      setChanged("following" in result);
+    });
+  const failed = follows?.status === "failed";
+  const ready = follows?.status === "ready";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span role="status" className="text-sm empty:hidden">
+        {failed
+          ? "Couldn’t check whether you follow this"
+          : following
+            ? "Following"
+            : ready && changed
+              ? "Unfollowed"
+              : null}
+      </span>
+      {/* One button throughout, and aria-disabled, so that it keeps keyboard focus. */}
+      <Button
+        aria-disabled={pending || (!ready && !failed)}
+        onClick={() => {
+          if (pending) return;
+          if (failed) void loadFollows(userId);
+          else if (ready) change();
+        }}
+      >
+        {pending
+          ? "Saving…"
+          : failed
+            ? "Retry"
+            : !ready
+              ? "Checking…"
+              : following
+                ? "Unfollow"
+                : "Follow"}
+      </Button>
+      {message && (
+        <span role="alert" className="text-sm text-danger">
+          {message}
+        </span>
+      )}
+    </span>
+  );
+}
+function Save({ action, target, userId }: Props & { userId: string }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string>();
   const [saved, setSaved] = useState(false);
@@ -243,9 +381,12 @@ function Save({ action, target }: Props) {
         onClick={() =>
           start(async () => {
             try {
-              const result = await changeMeasurement(action, target);
-              if ("error" in result) setMessage(result.error);
-              else setSaved(true);
+              const result = await (action === "unfollow"
+                ? changeFollow(userId, action, target)
+                : sendChange(userId, action, target));
+              if ("switched" in result) return;
+              if ("error" in result) return setMessage(result.error);
+              setSaved(true);
             } catch {
               setMessage("Couldn’t save. Try again.");
             }

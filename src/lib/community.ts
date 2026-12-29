@@ -36,10 +36,8 @@ const switched = "You’re now signed in to a different account. Refresh the pag
 const signIn = "Sign in to continue.";
 
 /** `shownTo` is the account on screen. It can only refuse a call, after another tab changed account. */
-type ViewCall = {
-  shownTo: string;
-  fields: { name?: string; query?: string; version?: number };
-};
+type Shown = { shownTo: string };
+type ViewCall = Shown & { fields: { name?: string; query?: string; version?: number } };
 
 export async function community(
   action: ViewRequest["action"],
@@ -49,18 +47,20 @@ export async function community(
 export async function community(
   action: CommunityAction | "list" | "delete",
   key?: string,
-): Promise<{ userId: string; account: Account } | { error: string }>;
+  shown?: Shown,
+): Promise<{ userId: string; account: Account } | { error: string; switched?: true }>;
 export async function community(
   action: CommunityAction | "list" | "delete" | ViewRequest["action"],
   key = "",
-  view?: ViewCall,
+  shown?: Shown | ViewCall,
 ): Promise<{ userId: string; account: Account } | ViewsResult> {
+  const view = shown && "fields" in shown ? shown : undefined;
   const unavailable = view ? viewsUnavailable : measurementsUnavailable;
   if (!accountsEnabled()) return { error: unavailable };
   try {
     const { userId, actor } = await auth();
     if (!userId || actor) return { error: signIn };
-    if (view && view.shownTo !== userId) return { error: switched };
+    if (shown && shown.shownTo !== userId) return { error: switched, switched: true };
     let verified = false;
     if (action === "request" || action === "approve") {
       const user = await (await clerkClient()).users.getUser(userId);

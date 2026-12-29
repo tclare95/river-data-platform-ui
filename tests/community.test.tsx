@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cloneElement } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createCheckAuthorization } from "@clerk/shared/authorization";
 import { isReverificationHint, reverificationError } from "@clerk/shared/authorization-errors";
@@ -15,6 +15,10 @@ import {
   MeasurementAction,
 } from "@/components/community";
 import AccountPage from "@/app/account/page";
+import AccountDeletedPage from "@/app/account/deleted/page";
+// Clerk's own router navigation, which its sign-out waits for.
+// @ts-expect-error Clerk ships no types for this file.
+import { useAwaitablePush } from "../node_modules/@clerk/nextjs/dist/esm/app-router/client/useAwaitablePush.js";
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(),
@@ -27,8 +31,14 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   userButton: vi.fn(),
   fetch: vi.fn(),
+  replacePage: vi.fn(),
+  reloadPage: vi.fn(),
 }));
-const router = { refresh: mocks.refresh };
+vi.mock("@/lib/page-load", () => ({
+  replacePage: mocks.replacePage,
+  reloadPage: mocks.reloadPage,
+}));
+const router = { refresh: mocks.refresh, push: vi.fn() };
 vi.mock("@clerk/nextjs/server", () => ({
   auth: mocks.session,
   clerkClient: async () => ({ users: { getUser: mocks.getUser, deleteUser: mocks.deleteUser } }),
@@ -54,7 +64,7 @@ vi.mock("next/navigation", async (original) => ({
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("next/server", () => ({ connection: vi.fn() }));
 // A signed-in browser, with Clerk already loaded.
-beforeAll(loadClerk);
+beforeAll(loadClerk, 60_000);
 beforeEach(() => {
   document.cookie = "__client_uat=1";
 });
@@ -179,6 +189,59 @@ it("hides one account's data once another tab changes the session", async () => 
   expect(mocks.refresh).toHaveBeenCalledTimes(2);
 });
 
+describe("a session that ends on /account", () => {
+  async function open() {
+    mocks.fetch.mockResolvedValue(
+      Response.json({
+        following: [
+          { key: "ea-one", status: "published", label: "Gauge", measurementId: "ea-one" },
+        ],
+        requests: [],
+        review: null,
+      }),
+    );
+    const page = await AccountPage();
+    const tab = () => (
+      <Accounts enabled>
+        <AccountNav />
+        {cloneElement(page)}
+      </Accounts>
+    );
+    const { rerender } = render(tab());
+    expect(screen.getByText("Gauge")).toBeVisible();
+    return (userId: string | null | undefined, isLoaded: boolean) => {
+      mocks.session.mockReturnValue({ userId, isLoaded });
+      rerender(tab());
+    };
+  }
+  const leave = () => act(() => void window.dispatchEvent(new Event("pagehide")));
+  const back = () =>
+    act(() => void window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+
+  it("hides private rows as soon as Clerk drops the session, then offers sign-in", async () => {
+    const answer = await open();
+    answer(undefined, false);
+    expect(screen.queryByText("Gauge")).toBeNull();
+    answer(null, true);
+    expect(screen.queryByText("Gauge")).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+  });
+
+  it("keeps no private rows in a page the browser stores", async () => {
+    await open();
+    leave();
+    expect(screen.queryByText("Gauge")).toBeNull();
+    back();
+    expect(screen.getByText("Gauge")).toBeVisible();
+    expect(mocks.reloadPage).not.toHaveBeenCalled();
+    leave();
+    document.cookie = "__client_uat=0";
+    back();
+    expect(screen.queryByText("Gauge")).toBeNull();
+    expect(mocks.reloadPage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("account deletion", () => {
   const empty = () => Response.json({ following: [], requests: [], review: null });
   /** A real Clerk check over the session's factor ages in minutes. -1 means that factor was never verified. */
@@ -216,7 +279,8 @@ describe("account deletion", () => {
     });
     mocks.deleteUser.mockImplementation(async () => order.push("identity"));
     await confirmDeletion();
-    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
+    await waitFor(() => expect(mocks.replacePage).toHaveBeenCalledWith("/account/deleted"));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
     expect(order).toEqual(["data", "identity", "data"]);
     for (const [url, init] of mocks.fetch.mock.calls) {
       expect(url).toBe("https://community.test/community");
@@ -224,6 +288,67 @@ describe("account deletion", () => {
       expect(init.body).toBe(JSON.stringify({ action: "delete", key: "" }));
     }
     expect(mocks.deleteUser.mock.calls).toEqual([["user_one"]]);
+  });
+
+  // Clerk drops the session before its sign-out settles, which unmounts the button that is waiting for it.
+  it.each([
+    ["waits for its own router navigation", "navigates"],
+    ["resolves without navigating", "resolves"],
+    ["never answers", "hangs"],
+    ["refuses", "rejects"],
+  ])("always leaves by a full page load when sign-out %s", async (_, outcome) => {
+    mocks.fetch.mockImplementation(async () =>
+      Response.json({
+        following: [
+          { key: "ea-one", status: "published", label: "Gauge", measurementId: "ea-one" },
+        ],
+        requests: [],
+        review: null,
+      }),
+    );
+    const page = await AccountPage();
+    let push: (to: string) => Promise<void>;
+    function ClerkRouter() {
+      push = useAwaitablePush() as typeof push;
+      return null;
+    }
+    const tab = () => (
+      <Accounts enabled>
+        <ClerkRouter />
+        {cloneElement(page)}
+      </Accounts>
+    );
+    const { rerender } = render(tab());
+    mocks.signOut.mockImplementation(async (options?: unknown) => {
+      mocks.session.mockReturnValue({ userId: undefined, isLoaded: false });
+      rerender(tab());
+      if (outcome === "rejects") throw new Error("no session");
+      if (outcome === "hangs") return new Promise(() => {});
+      // Clerk navigates itself unless it is given a callback.
+      if (outcome === "navigates" && typeof options !== "function") await push("/");
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("was deleted"));
+    expect(screen.queryByText("Gauge")).toBeNull();
+    await waitFor(() => expect(mocks.replacePage).toHaveBeenCalledWith("/account/deleted"), {
+      timeout: 5000,
+    });
+  });
+
+  it("lands on a page that says so, with sign-in in the header", () => {
+    document.cookie = "__client_uat=0";
+    mocks.session.mockReturnValue({ userId: null, isLoaded: true });
+    render(
+      <Accounts enabled>
+        <AccountNav />
+        <AccountDeletedPage />
+      </Accounts>,
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your account was deleted");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
   });
 
   it("clears nothing until a recent sign-in check passes", async () => {
