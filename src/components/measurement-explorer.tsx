@@ -46,6 +46,9 @@ function comparisonBlock(selected: readonly PublicMeasurement[], candidate: Publ
   if (needsMoreCompareAxes([...selected, candidate])) return "Needs a third axis";
 }
 
+/** How long the page says that readings are loading. */
+export const LATE_READINGS_MS = 15_000;
+
 /** Late readings are kept out of `items`, so that their arrival doesn't rebuild the map's markers. */
 function useLatest(items: readonly OverviewItem[], late: Promise<LateReadings> | undefined) {
   const [arrived, setArrived] = useState<{ late: typeof late; readings: LateReadings }>();
@@ -55,10 +58,16 @@ function useLatest(items: readonly OverviewItem[], late: Promise<LateReadings> |
     const show = (readings: LateReadings) => {
       if (current) setArrived({ late, readings });
     };
-    // The connection can drop before they arrive.
-    late.then(show, () => show([]));
+    const giveUp = () => show([]);
+    // Browsers don't always report that the page's connection dropped. Readings that still arrive replace this.
+    const timer = setTimeout(giveUp, LATE_READINGS_MS);
+    late.then((readings) => {
+      clearTimeout(timer);
+      show(readings);
+    }, giveUp);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
   }, [late]);
   return useMemo(() => {

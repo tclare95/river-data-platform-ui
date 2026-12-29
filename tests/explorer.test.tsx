@@ -6,7 +6,7 @@ import { INVENTORY_DEBOUNCE_MS } from "@/components/inventory-map";
 import type { InventoryArea, InventorySearch, InventoryStation } from "@/lib/inventory";
 import { ServerClock } from "@/components/server-clock";
 import { forgetServerTime, noteServerTime } from "@/lib/server-clock";
-import { MeasurementExplorer } from "@/components/measurement-explorer";
+import { LATE_READINGS_MS, MeasurementExplorer } from "@/components/measurement-explorer";
 import { loadChartHistory, type HistoryResult } from "@/lib/history/load";
 import { rangeWindow } from "@/lib/history/range";
 import { createRdpClient } from "@/lib/rdp/client";
@@ -2454,6 +2454,10 @@ describe("measurement explorer", () => {
     addPublishedPositions();
     let arrive: (readings: LateReadings) => void;
     const late = new Promise<LateReadings>((resolve) => (arrive = resolve));
+    // React's own promise for streamed props returns nothing from then().
+    const then = late.then.bind(late);
+    late.then = ((...handlers: Parameters<typeof then>) =>
+      void then(...handlers)) as unknown as typeof then;
     const waiting = items.map((item) => ({ ...item, latest: "loading" as const }));
     render(<MeasurementExplorer items={waiting} late={late} />);
     const marker = await screen.findByRole("button", { name: /^Shardlow ·/ });
@@ -2488,6 +2492,22 @@ describe("measurement explorer", () => {
     expect(screen.getByRole("button", { name: /^Shardlow ·/ })).toBe(current);
     expect(camera()).toEqual(before);
     expect(window.location.href).toBe(url);
+  });
+
+  it("stops waiting for readings after a silent drop, but still shows them if they arrive", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let arrive: (readings: LateReadings) => void;
+    const late = new Promise<LateReadings>((resolve) => (arrive = resolve));
+    const waiting = items.map((item) => ({ ...item, latest: "loading" as const }));
+    render(<MeasurementExplorer items={waiting} late={late} />);
+    openPanel("Stations");
+    act(() => void vi.advanceTimersByTime(LATE_READINGS_MS - 1));
+    expect(stationList().getAllByText("Loading reading")).toHaveLength(items.length);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(stationList().getAllByText("Latest reading unavailable")).toHaveLength(items.length);
+    const [{ measurement, latest }] = items;
+    await act(async () => arrive([[measurement.measurementId, latest as PublicLatest]]));
+    expect(stationList().getAllByText("Latest reading unavailable")).toHaveLength(items.length - 1);
   });
 
   it("marks readings unavailable when the connection drops first", async () => {
